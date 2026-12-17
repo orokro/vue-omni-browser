@@ -71,6 +71,26 @@ const config = {
 
 The browser fills its parent, so give the parent a height.
 
+## Props and events
+
+| Prop | |
+|---|---|
+| `data` | Items, flat or hierarchical (see below) |
+| `dataSpec` | Your item types |
+| `config` | Behaviour, callbacks and layout (`VobConfig`) |
+| `theme` | `'light'`, `'dark'` or a `VobTheme` |
+| `instanceId` | Stable id for this browser, reported in drag contexts |
+| `selection` (`v-model`) | Selected item ids. `update:selection` also passes the items |
+| `searchQuery`, `recursiveSearch`, `viewMode`, `zoom`, `typeFilter` (`v-model`) | Drive the chrome from outside (see Layout) |
+
+| Event | |
+|---|---|
+| `onDataChanged(items)` | The browser changed its own copy of the data (uncontrolled mode) |
+| `onCreate(item)`, `onDelete(items)`, `onRename(item, newName, oldName)`, `onMove(items, targetFolderId)` | After the browser performed that edit itself |
+| `navigate(pathIds, pathString)` | The current folder changed |
+
+Other `config` options worth knowing: `virtualRoot` (a muted, non-clickable label before the root crumb, e.g. `'%AppData%'`), `labelOfId` (display names for ids in the trail), `showHidden`, `itemFilter(item)`, `multiSelect`, `enableMaterialIcons`.
+
 ## Data
 
 ### Items
