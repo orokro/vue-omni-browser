@@ -137,7 +137,14 @@
 	user-select: none;
 	border-bottom: 1px solid transparent;
 
-	&:nth-child(even) { background: var(--vob-row-odd); }
+	/*
+		── THE PARITY IS A CLASS, NOT A POSITION ───────────────────────────────────────
+		It was `&:nth-child(even)`, which counts the children the list has RENDERED. Now that
+		the list draws only the rows on screen, that is the window's parity rather than the
+		folder's — so the stripes would have flipped as you scrolled, and the two spacer divs
+		would have been counted as rows. @see ListView's `striped`.
+	*/
+	&--odd { background: var(--vob-row-odd); }
 	&:hover:not(.vob-list-row--selected) { background: var(--vob-row-hover); }
 
 	&--selected {
@@ -196,6 +203,24 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/*
+	Where a search result came out of. @see ListView's `whereOf`.
+
+	`flex: none` and a `max-width`, which is the pair that matters: the NAME is what you are
+	reading and it keeps the room, so a match in a folder with a long name loses the folder's
+	name to an ellipsis rather than its own.
+*/
+.vob-list-where {
+	flex: none;
+	max-width: 40%;
+	margin-left: 8px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--vob-text-muted);
+	font-size: 0.9em;
 }
 
 .vob-list-empty {
@@ -271,7 +296,22 @@
 	width: 100%;
 	min-height: 0;
 
-	.material-icons {
+	/*
+		── `.vob-container` IN FRONT, AND IT IS NOT DECORATION ─────────────────────────
+		`main.scss` carries `.vob-container .material-icons { font-size: var(--vob-icon-size) }`
+		for the font the library injects. That is two classes, this was two classes, and main
+		is imported after views — so the tie went to the later file and THIS RULE NEVER
+		APPLIED. A glyph in the icon grid has been drawn at the list's own size since the
+		grid existed, and the zoom it is multiplied by moved nothing.
+
+		Found by measuring rather than by looking: the cell grew from 90 to 225 with the zoom
+		and the folder inside it stayed sixteen pixels.
+
+		So the selector is one class longer than the rule it has to beat. An `!important`
+		would also work and would be the wrong tool: this is a specificity ACCIDENT between
+		two of the library's own stylesheets, not a consumer override to shout down.
+	*/
+	.vob-container & .material-icons {
 		font-size: calc(var(--vob-icon-size) * 2 * var(--vob-zoom, 1));
 		color: var(--vob-accent);
 	}

@@ -28,10 +28,10 @@
 	                     VOB and a drop zone in the host app interop
 	                     for free.
 
-	`vue-virtual-scroller` and `material-icons` stay BUNDLED (they're
-	in `dependencies`, npm installs them transitively for the consumer,
-	but Vite still inlines them into our dist so the consumer doesn't
-	have to remember to import their stylesheets separately).
+	`material-icons` stays BUNDLED (it's in `dependencies`, npm installs
+	it transitively for the consumer, but Vite inlines its stylesheet and
+	fonts into our dist so the consumer doesn't have to import it
+	separately).
 
 	Output
 	======
@@ -40,11 +40,9 @@
 	`dist/vue-omni-browser.umd.cjs` (UMD, for `require`). The package
 	exports field already points at both.
 
-	The bundled CSS lands at `dist/vue-omni-browser.css`. We DON'T
-	export a separate `./style.css` entry — the side-effect imports
-	inside `VueOmniBrowser.vue` (material-icons + scoped styles) get
-	folded in at build time, so the consumer only has to import the
-	component.
+	The bundled CSS lands at `dist/vue-omni-browser.css`, exported as
+	`vue-omni-browser/style.css`. Library mode extracts CSS rather than
+	injecting it, so the consumer imports it once at app start.
 */
 
 import { fileURLToPath, URL } from 'node:url';
@@ -52,6 +50,7 @@ import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import vueDevTools from 'vite-plugin-vue-devtools';
+import dts from 'vite-plugin-dts';
 
 export default defineConfig(({ command, mode }) => {
 
@@ -64,11 +63,25 @@ export default defineConfig(({ command, mode }) => {
 			// adds noise and a hot-reload websocket reference into the
 			// emitted bundle. Skip it in lib mode.
 			...(isLib ? [] : [vueDevTools()]),
+			// Type declarations for consumers, rolled into dist/index.d.ts.
+			// Only the library entry's graph is described; the demo app
+			// under src/App.vue + src/windows is not part of the package.
+			...(isLib ? [dts({
+				tsconfigPath: './tsconfig.json',
+				entryRoot: 'src',
+				include: ['src/**/*.ts', 'src/**/*.vue'],
+				exclude: ['src/main.ts', 'src/App.vue', 'src/windows/**', 'test/**'],
+				rollupTypes: true,
+			})] : []),
 		],
 		resolve: {
 			alias: {
 				'@': fileURLToPath(new URL('./src', import.meta.url)),
 			},
+		},
+		test: {
+			environment: 'node',
+			include: ['test/**/*.test.ts'],
 		},
 	};
 
@@ -77,6 +90,8 @@ export default defineConfig(({ command, mode }) => {
 	// Library build
 	return {
 		...base,
+		// The demo's favicon is not part of the library.
+		publicDir: false,
 		build: {
 			lib: {
 				entry: fileURLToPath(new URL('./src/index.ts', import.meta.url)),

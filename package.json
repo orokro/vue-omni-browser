@@ -1,51 +1,63 @@
 {
   "name": "vue-omni-browser",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "A file-browser component for Vue 3: list, icon, column and tree views over your own data, with search, sorting, keyboard navigation, rename, clipboard, context menus and drag and drop.",
+  "license": "MIT",
   "private": false,
   "type": "module",
   "main": "./dist/vue-omni-browser.umd.cjs",
   "module": "./dist/vue-omni-browser.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/index.d.ts",
       "import": "./dist/vue-omni-browser.js",
       "require": "./dist/vue-omni-browser.umd.cjs"
     },
     "./style.css": "./dist/vue-omni-browser.css"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "CHANGELOG.md"
   ],
+  "sideEffects": [
+    "*.css"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/orokro/vue-omni-browser.git"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc && vite build",
+    "build": "vite build",
     "preview": "vite preview",
-    "type-check": "vue-tsc --noEmit"
+    "test": "vitest run",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
-    "material-icons": "^1.13.12",
-    "vue": "^3.2.0",
-    "vue-virtual-scroller": "^2.0.0-beta.8",
-    "vue-win-mgr": "^0.9.1"
+    "material-icons": "^1.13.12"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0",
+    "vue-pick-n-plop": "^0.1.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@vitejs/plugin-vue": "^6.0.5",
     "sass": "^1.77.0",
-    "typescript": "^5.4.0",
-    "vite": "^8.0.3",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "vite-plugin-dts": "^4.5.4",
     "vite-plugin-vue-devtools": "^8.1.1",
-    "vue-tsc": "^2.0.0"
+    "vitest": "^3.2.4",
+    "vue": "^3.5.29",
+    "vue-pick-n-plop": "^0.1.0",
+    "vue-tsc": "^3.1.0",
+    "vue-win-mgr": "^0.10.0"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
-  },
-  "peerDependencies": {
-    "vue": "^3.2.0",
-    "vue-pick-n-plop": "^0.0.3"
-  },
-  "peerDependenciesMeta": {
-    "vue-pick-n-plop": {
-      "optional": true
-    }
   }
 }

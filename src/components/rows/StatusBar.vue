@@ -8,6 +8,7 @@
  */
 
 import { computed, inject } from 'vue';
+import { useT } from '../../i18n';
 import type { VobStatusBarRow } from '../../types';
 import {
 	VOB_ENGINE_KEY,
@@ -41,6 +42,8 @@ const currentItems = computed(() =>
 	engine.getChildren(navigation.currentFolderId.value),
 );
 
+const t = useT();
+
 const statusText = computed<string>(() => {
 	if (props.row.statusProvider) {
 		return props.row.statusProvider({
@@ -52,16 +55,22 @@ const statusText = computed<string>(() => {
 	}
 
 	const selCount = selection.selectedIds.value.size;
+	/*
+		── A PLURAL `s` GLUED ON BY A TERNARY ──────────────────────────────────────────
+		`item${selCount !== 1 ? 's' : ''}` is English's rule compiled into the source: the
+		translator never sees a sentence, only the fragment around a letter the code chose.
+		German needs `Element`/`Elemente`, Japanese needs neither, and no amount of catalogue
+		fixes a string that was assembled here. @see i18n.ts, where the convention is argued.
+	*/
 	if (selCount > 0) {
-		return `${selCount} item${selCount !== 1 ? 's' : ''} selected`;
+		return t('{n} item selected | {n} items selected', { n: selCount });
 	}
 	return '';
 });
 
-const itemCountText = computed<string>(() => {
-	const total = currentItems.value.length;
-	return `${total} item${total !== 1 ? 's' : ''}`;
-});
+const itemCountText = computed<string>(() => (
+	t('{n} item | {n} items', { n: currentItems.value.length })
+));
 
 // ----------------------------------------------------------------
 // Bar height style

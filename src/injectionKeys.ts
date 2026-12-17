@@ -12,7 +12,7 @@
  */
 
 import type { InjectionKey, Ref, ComputedRef } from 'vue';
-import type { VobConfig, VobDataSpec } from './types';
+import type { VobApi, VobConfig, VobDataSpec } from './types';
 import type { VobEngine } from './core/useVobEngine';
 import type { VobNavigation } from './core/useNavigation';
 import type { VobSelection } from './core/useSelection';
@@ -24,6 +24,9 @@ import type { VobModalState } from './core/useVobModal';
 import type { VobContextMenuState } from './core/useContextMenu';
 import type { VobOpenItemState } from './core/useOpenItem';
 import type { VobDragDropState } from './core/useDragDrop';
+import type { VobViewport } from './core/useViewport';
+import type { VobVisibleItems } from './core/useVisibleItems';
+import type { VobPathBarState } from './types';
 
 export const VOB_ENGINE_KEY: InjectionKey<VobEngine> = Symbol('vob-engine');
 export const VOB_NAVIGATION_KEY: InjectionKey<VobNavigation> = Symbol('vob-navigation');
@@ -31,6 +34,9 @@ export const VOB_SELECTION_KEY: InjectionKey<VobSelection> = Symbol('vob-selecti
 export const VOB_SORT_FILTER_KEY: InjectionKey<VobSortFilter> = Symbol('vob-sort-filter');
 export const VOB_VIEW_MODE_KEY: InjectionKey<VobViewModeState> = Symbol('vob-view-mode');
 export const VOB_CLIPBOARD_KEY: InjectionKey<VobClipboardState> = Symbol('vob-clipboard');
+
+/** The nav bar's path input, so a host key can open it. @see VobPathBarState. */
+export const VOB_PATH_BAR_KEY: InjectionKey<VobPathBarState> = Symbol('vob-path-bar');
 
 /** The resolved config ref, provided by VueOmniBrowser.vue. */
 export const VOB_CONFIG_KEY: InjectionKey<Ref<VobConfig>> = Symbol('vob-config');
@@ -56,6 +62,31 @@ export const VOB_OPEN_ITEM_KEY: InjectionKey<VobOpenItemState> = Symbol('vob-ope
  * Available even when PNP is not installed — all methods return no-op values.
  */
 export const VOB_DRAG_DROP_KEY: InjectionKey<VobDragDropState> = Symbol('vob-drag-drop');
+
+/**
+ * The browser's own public API, as a lazy getter.
+ *
+ * Lazy because the API object is assembled from state that is still being built when the
+ * composables are created — the same reason `useContextMenu` takes `getApi` rather than the
+ * API itself. A component that needs to hand the host an API alongside a callback reaches for
+ * this. @see createFolder, which is the first such caller.
+ */
+export const VOB_API_KEY: InjectionKey<() => VobApi> = Symbol('vob-api');
+
+/**
+ * What the active view can tell the keyboard about itself: how big a page is, and how to
+ * bring an item into sight. Registered by whichever view is mounted. @see useViewport.
+ */
+export const VOB_VIEWPORT_KEY: InjectionKey<VobViewport> = Symbol('vob-viewport');
+
+/**
+ * The one answer to "what is on screen" — filtered, sorted, and capped if it is a deep search.
+ *
+ * Every view and the keyboard read THIS rather than each composing the pipeline themselves,
+ * which is both four times less work per keystroke and one place where the scope is decided.
+ * @see useVisibleItems, which carries the measurement that made it worth doing.
+ */
+export const VOB_VISIBLE_KEY: InjectionKey<VobVisibleItems> = Symbol('vob-visible');
 
 /**
  * Theme helpers for Teleport-based overlays.

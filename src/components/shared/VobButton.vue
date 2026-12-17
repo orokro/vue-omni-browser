@@ -16,6 +16,7 @@
 import { computed, inject, type Component } from 'vue';
 import type { VobItemSpec, VobSeparator, VobMenuEntry, VobActionContext } from '../../types';
 import { VOB } from '../../constants';
+import { canCreateFolder, createFolder } from '../../core/newFolder';
 import {
 	VOB_ENGINE_KEY,
 	VOB_NAVIGATION_KEY,
@@ -24,8 +25,10 @@ import {
 	VOB_CONFIG_KEY,
 	VOB_VIEW_MODE_KEY,
 	VOB_MODAL_KEY,
+	VOB_API_KEY,
 } from '../../injectionKeys';
 import VobIcon from './VobIcon.vue';
+import { useT } from '../../i18n';
 
 // ----------------------------------------------------------------
 // Props
@@ -48,6 +51,7 @@ const clipboard = inject(VOB_CLIPBOARD_KEY);
 const config = inject(VOB_CONFIG_KEY);
 const viewMode = inject(VOB_VIEW_MODE_KEY);
 const modal = inject(VOB_MODAL_KEY);
+const getApi = inject(VOB_API_KEY);
 
 // ----------------------------------------------------------------
 // Entry type discrimination
@@ -96,6 +100,15 @@ const hasSelection = computed(() => (selection?.selectedIds.value.size ?? 0) > 0
 const singleSelected = computed(() => selection?.selectedIds.value.size === 1);
 const inColumnView = computed(() => viewMode?.isColumnView.value ?? false);
 
+/*
+	── TEN BUTTON LABELS THAT WERE LITERALS IN A SWITCH ────────────────────────────────
+	`label: 'Back'` and nine more, read straight onto the screen and into the tooltip. The
+	same table `useContextMenu` had, in the same package, drawn in a different place — which
+	is the argument for both of them going through the seam by the SAME English: one entry in
+	a host's table, whichever of the two surfaces draws it.
+*/
+const t = useT();
+
 const builtinDef = computed<BuiltinDef | null>(() => {
 	if (entryKind.value !== 'builtin') return null;
 	const id = props.entry as string;
@@ -104,41 +117,44 @@ const builtinDef = computed<BuiltinDef | null>(() => {
 		case VOB.BUTTONS.BACK:
 			return {
 				icon: 'arrow_back',
-				label: 'Back',
+				label: t('Back'),
 				disabled: !(navigation?.canGoBack.value) || inColumnView.value,
 				action: () => navigation?.back(),
 			};
 		case VOB.BUTTONS.FORWARD:
 			return {
 				icon: 'arrow_forward',
-				label: 'Forward',
+				label: t('Forward'),
 				disabled: !(navigation?.canGoForward.value) || inColumnView.value,
 				action: () => navigation?.forward(),
 			};
 		case VOB.BUTTONS.UP:
 			return {
 				icon: 'arrow_upward',
-				label: 'Up',
+				label: t('Up'),
 				disabled: !(navigation?.canGoUp.value) || inColumnView.value,
 				action: () => navigation?.up(),
 			};
 		case VOB.BUTTONS.REFRESH:
 			return {
 				icon: 'refresh',
-				label: 'Refresh',
+				label: t('Refresh'),
 				disabled: false,
 				action: () => engine?.refresh(),
 			};
 		case VOB.BUTTONS.DELETE: {
 				const ids = [...(selection?.selectedIds.value ?? [])];
 				const count = ids.length;
-				const label = count === 1 ? '1 item' : `${count} items`;
+				// One message with its own forms, not a ternary inside a template literal.
+				// @see useContextMenu, which had the same three fragments.
 				return {
 					icon: 'delete',
-					label: 'Delete',
+					label: t('Delete'),
 					disabled: !hasSelection.value || readOnly.value,
 					action: async () => {
-						const confirmed = await modal?.confirm(`Delete ${label}?`);
+						const confirmed = await modal?.confirm(
+						t('Delete {n} item? | Delete {n} items?', { n: count }),
+					);
 						if (!confirmed) return;
 						engine?.deleteItems(ids);
 						selection?.clearSelection();
@@ -148,7 +164,7 @@ const builtinDef = computed<BuiltinDef | null>(() => {
 		case VOB.BUTTONS.RENAME:
 			return {
 				icon: 'edit',
-				label: 'Rename',
+				label: t('Rename'),
 				// Rename only makes sense for exactly one item.
 				disabled: !singleSelected.value || readOnly.value,
 				action: () => {
@@ -164,21 +180,21 @@ const builtinDef = computed<BuiltinDef | null>(() => {
 		case VOB.BUTTONS.COPY:
 			return {
 				icon: 'content_copy',
-				label: 'Copy',
+				label: t('Copy'),
 				disabled: !hasSelection.value || readOnly.value,
 				action: () => clipboard?.copy([...(selection?.selectedIds.value ?? [])]),
 			};
 		case VOB.BUTTONS.CUT:
 			return {
 				icon: 'content_cut',
-				label: 'Cut',
+				label: t('Cut'),
 				disabled: !hasSelection.value || readOnly.value,
 				action: () => clipboard?.cut([...(selection?.selectedIds.value ?? [])]),
 			};
 		case VOB.BUTTONS.PASTE:
 			return {
 				icon: 'content_paste',
-				label: 'Paste',
+				label: t('Paste'),
 				disabled: !(clipboard?.hasClipboard.value) || readOnly.value,
 				action: () => {
 					const targetId = navigation?.currentFolderId.value ?? null;
@@ -188,19 +204,22 @@ const builtinDef = computed<BuiltinDef | null>(() => {
 		case VOB.BUTTONS.NEW_FOLDER:
 			return {
 				icon: 'create_new_folder',
-				label: 'New Folder',
-				disabled: readOnly.value,
+				label: t('New Folder'),
+				/*
+					── THIS BUTTON WAS THE ODD ONE OUT, TWICE ──────────────────────────
+					It used the literal name rather than `uniqueChildName`, so a second folder
+					collided with the first; and it called `engine.createItem` directly, so in
+					controlled mode it made a row the host never heard about. Both are gone
+					with the body: `createFolder` is what the other three already did.
+					@see newFolder.ts.
+				*/
+				disabled: !config || !engine || !getApi || !canCreateFolder(config.value),
 				action: () => {
-					const parentId = navigation?.currentFolderId.value ?? null;
-					const id = engine?.createItem({ type: 'folder', name: 'New Folder', parentId });
-					if (id) {
-						// Immediately begin inline rename so the user can type the real name.
-						setTimeout(() => {
-							document.dispatchEvent(
-								new CustomEvent('vob:rename-selected', { detail: { id } }),
-							);
-						}, 0);
-					}
+					if (!engine || !config || !getApi) return;
+					createFolder(
+						engine, navigation?.currentFolderId.value ?? null, config.value, getApi(),
+						modal ?? undefined, t,
+					);
 				},
 			};
 		default:
@@ -274,47 +293,12 @@ function handleClick(): void {
 </template>
 
 <style scoped>
-.vob-btn {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 0 8px;
-	height: 100%;
-	min-width: 28px;
-	background: transparent;
-	border: none;
-	border-radius: 4px;
-	color: var(--vob-text, #eee);
-	font-size: var(--vob-font-size, 13px);
-	font-family: var(--vob-font-family, inherit);
-	cursor: pointer;
-	white-space: nowrap;
-	transition: background 0.1s;
-}
+/*
+	The shared `.vob-btn` rules live in `styles/main.scss`, NOT here.
 
-.vob-btn:hover:not(.vob-btn--disabled) {
-	background: var(--vob-btn-hover-bg, rgba(255, 255, 255, 0.1));
-}
-
-.vob-btn:active:not(.vob-btn--disabled) {
-	background: var(--vob-btn-active-bg, rgba(255, 255, 255, 0.18));
-}
-
-.vob-btn--disabled {
-	opacity: 0.35;
-	cursor: not-allowed;
-}
-
-.vob-btn__label {
-	line-height: 1;
-}
-
-.vob-btn-separator {
-	width: 1px;
-	height: 60%;
-	background: var(--vob-border, rgba(255, 255, 255, 0.15));
-	margin: 0 4px;
-	flex-shrink: 0;
-	align-self: center;
-}
+	`NavBar` and `ButtonsBar` write `<button class="vob-btn">` by hand rather than mounting
+	this component, and a scoped class cannot reach them — so those four buttons rendered with
+	the browser's default grey-on-white chrome inside a dark themed browser. Moving the rules
+	to the global sheet fixes every site at once, including the next one somebody hand-rolls.
+*/
 </style>

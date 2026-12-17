@@ -16,9 +16,9 @@
  * Injection key: VOB_NAVIGATION_KEY
  */
 
-import { ref, computed, watch, type Ref } from 'vue';
+import { ref, computed, nextTick, watch, type Ref } from 'vue';
 import type { VobEngine } from './useVobEngine';
-import type { VobConfig } from '../types';
+import type { VobConfig, VobPathTarget } from '../types';
 import { pathIdsToString, pathStringToIds } from '../utils/pathUtils';
 
 // ----------------------------------------------------------------
@@ -67,11 +67,24 @@ export interface VobNavigation {
 	 */
 	navigateTo: (pathIds: string[], columnStack?: string[][]) => void;
 	/**
-	 * Navigate to a location by its human-readable path string (e.g. '/Assets/Textures').
-	 * Logs a warning and no-ops when allowDuplicateNames is enabled.
-	 * @returns True if navigation succeeded, false if the path could not be resolved.
+	 * Navigate to a location by path string (e.g. '/Assets/Textures').
+	 *
+	 * Resolved by `resolvePath`, so a consumer's `pathHandlers` are consulted when this
+	 * browser's own name matching cannot read the string. A destination that names a file
+	 * selects it on arrival.
+	 *
+	 * @returns True if navigation succeeded, false if nothing could resolve the path.
 	 */
 	navigateToPath: (pathString: string) => boolean;
+	/**
+	 * Where a path string leads, without going there.
+	 *
+	 * This browser's own parser first — a `/`-delimited path of names, which is the shape it
+	 * documents and the one a breadcrumb produces — then each of `config.pathHandlers` in
+	 * turn, then null. Exposed because "can this string be resolved" is a question a host UI
+	 * may want to ask (to enable a button, say) without moving the view.
+	 */
+	resolvePath: (pathString: string) => VobPathTarget | null;
 	/** Move one step back in history. No-ops if already at the earliest entry. */
 	back: () => void;
 	/** Move one step forward in history. No-ops if at the latest entry. */
@@ -91,13 +104,28 @@ export interface VobNavigation {
 // Composable
 // ----------------------------------------------------------------
 
+/** What navigation needs from the rest of the browser. @see useNavigation. */
+export interface NavigationHooks {
+	/**
+	 * Set the selection, for a path that named a file. Supplied by `VueOmniBrowser`, which is
+	 * where navigation and selection meet — this composable deliberately owns neither.
+	 *
+	 * Optional, so a navigation built without it simply does not select; `pathIds` is the half
+	 * that matters and the half every caller gets.
+	 */
+	select?: (ids: string[]) => void;
+}
+
 /**
  * Creates and returns the navigation state for a VueOmniBrowser instance.
  *
  * @param engine - The VobEngine instance (provides registry and repairPath).
  * @param config - The reactive config ref.
+ * @param hooks - Optional wiring to the rest of the browser. @see NavigationHooks.
  */
-export function useNavigation(engine: VobEngine, config: Ref<VobConfig>): VobNavigation {
+export function useNavigation(
+	engine: VobEngine, config: Ref<VobConfig>, hooks: NavigationHooks = {},
+): VobNavigation {
 	// The ordered history stack of location snapshots.
 	const history = ref<NavigationSnapshot[]>([{ pathIds: [] }]);
 
@@ -119,7 +147,7 @@ export function useNavigation(engine: VobEngine, config: Ref<VobConfig>): VobNav
 	);
 
 	const currentPathString = computed<string>(() =>
-		pathIdsToString(currentPathIds.value, engine.registry.value),
+		pathIdsToString(currentPathIds.value, engine.registry.value, engine.nameOf),
 	);
 
 	const columnStack = computed<string[][]>(() => currentSnapshot.value.columnStack ?? []);
@@ -154,27 +182,67 @@ export function useNavigation(engine: VobEngine, config: Ref<VobConfig>): VobNav
 	}
 
 	/**
-	 * Navigate by human-readable path string.
-	 * No-ops with a warning if allowDuplicateNames is enabled.
+	 * Where a path string leads, or null.
+	 *
+	 * ── THE ORDER IS THE WHOLE DESIGN, AND IT IS DELIBERATE ─────────────────────────
+	 * Our own parser first, so a browser with handlers behaves exactly as it did for every
+	 * path it could already read and a handler cannot shadow the documented form. Then each
+	 * handler in turn, first claim wins. Then null, which leaves the caller where it was —
+	 * today's behaviour as the floor, so nothing regresses for a string nobody can read.
+	 *
+	 * `allowDuplicateNames` disables only OUR parse, not the handlers: a name path is
+	 * ambiguous when siblings may share names, and an id chain from a handler is not. That is
+	 * also why the warning below is no longer unconditional — with a handler registered there
+	 * is nothing wrong with asking.
 	 */
+	function resolvePath(pathString: string): VobPathTarget | null {
+		if (!config.value.allowDuplicateNames) {
+			const own = pathStringToIds(pathString, engine.registry.value);
+			if (own) return { pathIds: own };
+		}
+
+		for (const handler of config.value.pathHandlers ?? []) {
+			const target = handler(pathString);
+			if (target) return target;
+		}
+
+		return null;
+	}
+
+	/** Navigate by path string. @see resolvePath for what can read one. */
 	function navigateToPath(pathString: string): boolean {
-		if (config.value.allowDuplicateNames) {
+		const target = resolvePath(pathString);
+
+		if (!target) {
 			console.warn(
-				`[VueOmniBrowser] navigateToPath("${pathString}") is a no-op when allowDuplicateNames is enabled. ` +
-				`Use navigateTo(idArray) instead.`,
+				`[VueOmniBrowser] navigateToPath: could not resolve path "${pathString}" to a valid ID sequence.`
+				+ (config.value.allowDuplicateNames
+					? ' Name paths are ambiguous when allowDuplicateNames is enabled; register a pathHandler'
+						+ ' or use navigateTo(idArray) instead.'
+					: ''),
 			);
 			return false;
 		}
 
-		const resolved = pathStringToIds(pathString, engine.registry.value);
-		if (!resolved) {
-			console.warn(
-				`[VueOmniBrowser] navigateToPath: could not resolve path "${pathString}" to a valid ID sequence.`,
-			);
-			return false;
-		}
+		navigateTo(target.pathIds);
 
-		navigateTo(resolved);
+		/*
+			── AFTER THE FLUSH, BECAUSE A FOLDER CHANGE CLEARS THE SELECTION ───────────
+			`VueOmniBrowser` watches the path and clears the selection when it changes, which is
+			the right rule and is exactly what a navigate-and-select collides with: setting it
+			here synchronously means the watcher wipes it a tick later, and the file a user
+			pasted the path of is quietly not selected.
+
+			`nextTick` and not the watcher itself, because the watcher does not run at all when
+			the path did not change — pasting the path of a file in the folder you are already
+			looking at is a perfectly ordinary thing to do.
+
+			And by id rather than by item: with a `dataLoader` the row does not exist yet.
+			@see VobPathTarget, where that is argued.
+		*/
+		const leaf = target.selectId;
+		if (leaf) void nextTick(() => hooks.select?.([leaf]));
+
 		return true;
 	}
 
@@ -212,6 +280,28 @@ export function useNavigation(engine: VobEngine, config: Ref<VobConfig>): VobNav
 	 * If the path is already valid, does nothing (no spurious history entry).
 	 */
 	function onRegistryChanged(): void {
+		/*
+			── A LAZY SOURCE OWNS ITS OWN PATH ────────────────────────────────────────
+			Repair asks the registry whether each id in the path still exists, which is the
+			right question when `:data` IS the dataset: an id that is not in it has genuinely
+			gone, and leaving the user in a folder that no longer exists is worse than moving
+			them up to one that does.
+
+			With a `dataLoader` the question is wrong, because "not in the registry" means
+			"not read yet" far more often than it means "gone" — and the registry changes on
+			every load, so the repair runs at exactly the moment the path is most incomplete.
+			Navigating into an unvisited folder truncated the path to the root while that
+			folder's own listing was still in flight; Greg: *"it defaults to showing system://
+			with all the drives. I have to go back and then re-enter the folder to see its
+			contents."* A sidebar jump was worse — none of the ancestors were loaded, so the
+			whole chain was thrown away and the first click always landed at the root.
+
+			So under a loader the host owns the path. A folder that really has gone reports
+			itself when its listing fails, which is a sentence with a Retry on it rather than
+			a silent move. @see useDataLoader.
+		*/
+		if (config.value.dataLoader) return;
+
 		const repaired = engine.repairPath(currentPathIds.value);
 
 		// Only push if the path actually changed — avoids polluting history.
@@ -244,6 +334,7 @@ export function useNavigation(engine: VobEngine, config: Ref<VobConfig>): VobNav
 		columnStack,
 		navigateTo,
 		navigateToPath,
+		resolvePath,
 		back,
 		forward,
 		up,

@@ -1,4 +1,9 @@
 <script setup lang="ts">
+
+// Every string this component shows goes through the host's translator, or
+// through the identity default when there is none. @see src/i18n.ts.
+import { useT } from '../../i18n';
+const t = useT();
 /**
  * ButtonsBar.vue
  * Action buttons bar with view-mode, zoom, and filter controls on the right.
@@ -97,7 +102,7 @@ const barStyle = computed(() =>
 		class="vob-bar vob-buttons-bar"
 		:style="barStyle"
 		role="toolbar"
-		aria-label="Actions"
+		:aria-label="t('Actions')"
 	>
 		<!-- Left: action buttons -->
 		<template v-if="row.buttons?.length">
@@ -117,11 +122,12 @@ const barStyle = computed(() =>
 			<select
 				class="vob-select"
 				:value="sortFilter.activeTypeFilter.value ?? ''"
-				:title="`Filter by type (${sortFilter.activeTypeFilter.value ?? 'all'})`"
-				aria-label="Filter by type"
+				:title="t('Filter by type ({kind})',
+					{ kind: sortFilter.activeTypeFilter.value ?? t('all') })"
+				:aria-label="t('Filter by type')"
 				@change="sortFilter.setTypeFilter(($event.target as HTMLSelectElement).value || null)"
 			>
-				<option value="">All types</option>
+				<option value="">{{ t('All types') }}</option>
 				<option
 					v-for="opt in filterOptions"
 					:key="opt.slug"
@@ -135,7 +141,7 @@ const barStyle = computed(() =>
 			v-if="row.viewModeSettings"
 			class="vob-buttons-bar__view-modes"
 			role="group"
-			aria-label="View mode"
+			:aria-label="t('View mode')"
 		>
 			<button
 				v-for="mode in viewMode.availableViewModes.value"
@@ -144,7 +150,7 @@ const barStyle = computed(() =>
 				:class="{ 'vob-view-btn--active': viewMode.viewMode.value === mode }"
 				:title="VIEW_MODE_LABELS[mode] ?? mode"
 				:aria-pressed="viewMode.viewMode.value === mode"
-				:aria-label="`View: ${VIEW_MODE_LABELS[mode] ?? mode}`"
+				:aria-label="t('View: {mode}', { mode: t(VIEW_MODE_LABELS[mode] ?? mode) })"
 				type="button"
 				@click="viewMode.setViewMode(mode as VobViewMode)"
 			>
@@ -156,25 +162,25 @@ const barStyle = computed(() =>
 		<div
 			v-if="showZoom"
 			class="vob-buttons-bar__zoom"
-			aria-label="Zoom"
+			:aria-label="t('Zoom')"
 		>
 			<button
 				class="vob-btn"
-				title="Zoom out"
-				aria-label="Zoom out"
+				:title="t('Zoom out')"
+				:aria-label="t('Zoom out')"
 				type="button"
 				:disabled="viewMode.zoom.value <= viewMode.minZoom.value"
 				@click="viewMode.zoomOut()"
 			>
 				<span class="material-icons" aria-hidden="true">zoom_out</span>
 			</button>
-			<span class="vob-buttons-bar__zoom-label" :title="`Zoom: ${zoomPercent}%`">
+			<span class="vob-buttons-bar__zoom-label" :title="t('Zoom: {percent}%', { percent: zoomPercent })">
 				{{ zoomPercent }}%
 			</span>
 			<button
 				class="vob-btn"
-				title="Zoom in"
-				aria-label="Zoom in"
+				:title="t('Zoom in')"
+				:aria-label="t('Zoom in')"
 				type="button"
 				:disabled="viewMode.zoom.value >= viewMode.maxZoom.value"
 				@click="viewMode.zoomIn()"

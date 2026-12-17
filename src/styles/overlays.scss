@@ -33,7 +33,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
-	font-family: var(--vob-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+	font-family: var(--vob-font-family, inherit);
 	font-size: var(--vob-font-size, 13px);
 	color: var(--vob-text, #cccccc);
 }
@@ -113,12 +113,26 @@
 	z-index: 9100;
 	min-width: 160px;
 	max-width: 260px;
+	/*
+		A menu longer than the window scrolls rather than running off it. The placement puts
+		such a menu at the top margin and can do no more — without this the entries past the
+		edge are unreachable by any means, which is the half of Greg's report that a position
+		alone does not answer.
+	*/
+	max-height: calc(100vh - 16px);
+	overflow-y: auto;
+	/*
+		Without this the cap applies to the CONTENT box and the padding and border are added on
+		top of it — ten pixels, which is exactly enough for the menu this is meant to contain
+		to hang two pixels off the bottom of the window. Measured; it is not a rounding.
+	*/
+	box-sizing: border-box;
 	padding: 4px 0;
 	background: var(--vob-surface-raised, #3c3c3c);
 	border: 1px solid var(--vob-border, rgba(255, 255, 255, 0.1));
 	border-radius: calc(var(--vob-border-radius, 4px) * 1.5);
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-	font-family: var(--vob-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+	font-family: var(--vob-font-family, inherit);
 	font-size: var(--vob-font-size, 13px);
 	color: var(--vob-text, #cccccc);
 	user-select: none;

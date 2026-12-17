@@ -8,24 +8,29 @@
  * scale proportionally via a CSS custom property `--vob-zoom`.
  */
 
-import { computed, inject, ref, useTemplateRef } from 'vue';
+import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import { useBoxSelection } from '../../core/useBoxSelection';
-import type { VobItem } from '../../types';
-import { vFocusSelect } from '@/directives/focusSelect';
+import type { VobIconSpec, VobItem } from '../../types';
+import { itemIcon } from '../../utils/itemIcon';
+import VobIcon from '../shared/VobIcon.vue';
+import { vFocusSelect } from '../../directives/focusSelect';
 import { vPnpDraggable, vPnpDropzone } from 'vue-pick-n-plop';
 import {
 	VOB_ENGINE_KEY,
 	VOB_NAVIGATION_KEY,
 	VOB_SELECTION_KEY,
-	VOB_SORT_FILTER_KEY,
 	VOB_VIEW_MODE_KEY,
 	VOB_CLIPBOARD_KEY,
-	VOB_DATA_SPEC_KEY,
+	VOB_VISIBLE_KEY,
 	VOB_INLINE_RENAME_KEY,
 	VOB_CONTEXT_MENU_KEY,
 	VOB_OPEN_ITEM_KEY,
 	VOB_DRAG_DROP_KEY,
+	VOB_VIEWPORT_KEY,
 } from '../../injectionKeys';
+import { useT } from '../../i18n';
+
+const t = useT();
 
 // ----------------------------------------------------------------
 // Injected state
@@ -34,10 +39,9 @@ import {
 const engine       = inject(VOB_ENGINE_KEY)!;
 const navigation   = inject(VOB_NAVIGATION_KEY)!;
 const selection    = inject(VOB_SELECTION_KEY)!;
-const sortFilter   = inject(VOB_SORT_FILTER_KEY)!;
 const viewMode     = inject(VOB_VIEW_MODE_KEY)!;
 const clipboard    = inject(VOB_CLIPBOARD_KEY)!;
-const dataSpec     = inject(VOB_DATA_SPEC_KEY)!;
+const visible      = inject(VOB_VISIBLE_KEY)!;
 const inlineRename = inject(VOB_INLINE_RENAME_KEY)!;
 const contextMenu  = inject(VOB_CONTEXT_MENU_KEY)!;
 const openItem     = inject(VOB_OPEN_ITEM_KEY)!;
@@ -47,12 +51,14 @@ const dragDrop     = inject(VOB_DRAG_DROP_KEY)!;
 // Current items & grid
 // ----------------------------------------------------------------
 
-const currentItems = computed<VobItem[]>(() =>
-	sortFilter.applyToItems(
-		engine.getChildren(navigation.currentFolderId.value),
-		dataSpec.value,
-	),
-);
+/**
+ * What this view draws — computed once for the whole browser. @see useVisibleItems.
+ *
+ * It used to compose `applyToItems(searchingBelow ? getDescendants : getChildren)` here, as
+ * the other three places did. The scope decision belongs in one place, and on a
+ * library-sized registry that pipeline is the most expensive thing in the browser.
+ */
+const currentItems = visible.items;
 
 const orderedIds = computed<string[]>(() => currentItems.value.map((i) => i.id));
 
@@ -64,10 +70,8 @@ const zoomStyle = computed(() => ({ '--vob-zoom': viewMode.zoom.value }));
 // ----------------------------------------------------------------
 
 /** Returns the icon string for an item. */
-function iconFor(item: VobItem): string {
-	const def = engine.getTypeDefinition(item.type);
-	if (def?.icon && typeof def.icon === 'string') return def.icon;
-	return def?.hasChildren ? 'folder' : 'insert_drive_file';
+function iconFor(item: VobItem): VobIconSpec {
+	return itemIcon(item, engine.getTypeDefinition(item.type));
 }
 
 // ----------------------------------------------------------------
@@ -110,6 +114,33 @@ function handleBgContextMenu(event: MouseEvent): void {
 
 const cellRefs = ref<Map<string, HTMLElement>>(new Map());
 
+/*
+	── THE KEYBOARD CANNOT SCROLL A VIEW IT CANNOT SEE ─────────────────────────────────
+	Page Up and Page Down need a screenful measured in items, and every key that moves the
+	selection needs the row brought into sight. Both are facts about this element and these
+	rows, so this is where they are handed over. @see useViewport.
+
+	Unregistered on the way out: a view being replaced would otherwise leave a detached
+	scroller behind for the next one's keys to move, which scrolls nothing and looks like a
+	dead key.
+*/
+const viewport = inject(VOB_VIEWPORT_KEY, null);
+/*
+	ONE `useTemplateRef` for this element, shared with the box selection below.
+
+	Two calls with the same name is a Vue warning — *"already exists"* — and the warning is
+	right: the ref is registered on the component instance under that name, so the second call
+	redefines the first rather than reading it. Caught by the probes, which treat a Vue warning
+	as a failure.
+*/
+const scrollerEl = useTemplateRef('iconView');
+onMounted(() => viewport?.register(
+	scrollerEl.value as HTMLElement | null,
+	(id) => cellRefs.value.get(id) ?? null,
+));
+onUnmounted(() => viewport?.register(null, () => null));
+
+
 function setCellRef(id: string, el: Element | null): void {
 	if (el) cellRefs.value.set(id, el as HTMLElement);
 	else     cellRefs.value.delete(id);
@@ -131,7 +162,7 @@ function getItemRects(): Map<string, DOMRect> {
 // The rubber-band overlay uses `position: fixed` against viewport
 // coordinates, so it doesn't matter which ancestor renders it.
 const boxSel = useBoxSelection(
-	useTemplateRef('iconView'),
+	scrollerEl,
 	getItemRects,
 	orderedIds,
 	selection,
@@ -195,7 +226,7 @@ function handleRenameKeydown(event: KeyboardEvent): void {
 			>
 				<!-- Icon -->
 				<div class="vob-icon-cell__icon">
-					<span class="material-icons">{{ iconFor(item) }}</span>
+					<VobIcon :icon="iconFor(item)" :item="item" fill />
 				</div>
 
 				<!-- Rename mode -->
@@ -203,7 +234,7 @@ function handleRenameKeydown(event: KeyboardEvent): void {
 					v-if="inlineRename.isRenaming(item.id)"
 					v-model="inlineRename.renameValue.value"
 					class="vob-inline-rename vob-icon-cell__rename"
-					v-focus-select
+					v-focus-select.stem
 					@blur="inlineRename.commitRename()"
 					@keydown="handleRenameKeydown"
 					@click.stop
@@ -215,7 +246,7 @@ function handleRenameKeydown(event: KeyboardEvent): void {
 		</div>
 
 		<div v-if="currentItems.length === 0" class="vob-icon-empty">
-			This folder is empty.
+			{{ t('This folder is empty.') }}
 		</div>
 	</div>
 </template>

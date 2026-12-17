@@ -278,6 +278,37 @@ export function useDragDrop(
 			targetId = folderIdOrItem;
 		}
 
+		/*
+			── `noDrop`, WHICH WAS DECLARED AND READ BY NOTHING ────────────────────────
+			The documented behaviour is *"drops onto this item are rejected by `dragDrop`'s
+			dropzone validators… for 'leaf-only' containers that shouldn't accept new children,
+			or for fully-locked folders"* — and until now the flag could be set and nothing
+			happened. The worse kind of hole to ship: a prop that does nothing teaches a
+			consumer that the FEATURE is broken rather than that it is missing. Its two
+			siblings, `noDelete` and `noRename`, were both honoured; this one never was.
+
+			Refused by returning no options at all, which is how the `hasChildren` check above
+			already refuses: a zone with no keys can never become valid, because the manager
+			intersects key lists. So a locked folder does not light, rather than lighting and
+			then declining — @see PNPDragManager.updateValidDropZones.
+
+			Both shapes of target, and the second is the one that matters: a ROW is refused by
+			the first branch's lookup, and the BODY of a folder you have navigated into arrives
+			here as a bare id. A rule that covered only rows would lock a folder from the
+			outside and leave it open from the inside.
+
+			The root, `null`, is never an item and so can never carry the flag. A host that
+			wants the root locked has `readOnly` above.
+
+			Plain truthiness, as `noDelete` and `noRename` both read theirs. It was `=== true`
+			first, and a mutation sweep could not tell the two apart — which is the sweep saying
+			the strictness was costing a difference nobody could observe while quietly giving
+			this flag a different rule from its two siblings. `VobItem` carries an index
+			signature, so a host CAN put a string there; if that ever matters it should matter
+			for all three at once.
+		*/
+		if (targetId !== null && engine.getItem(targetId)?.noDrop) return {};
+
 		return {
 			keys: dropzoneKeys(),
 			ctx:  { folderId: targetId },
@@ -379,7 +410,10 @@ export function useDragDrop(
 	function isDraggingItem(itemId: string): boolean {
 		if (!isDragging.value) return false;
 		const active = manager.activeDrag;
-		const vobCtx = active.ctx as Partial<VobDragContext>;
+		// Through `unknown`: `ctx` is null while a drag is starting, and TypeScript refuses a
+		// direct cast from `null` to an object type — correctly, since the optional chain
+		// below is what actually handles it.
+		const vobCtx = active.ctx as unknown as Partial<VobDragContext> | null;
 		return vobCtx?.selectedItems?.some((i) => i.id === itemId) ?? false;
 	}
 

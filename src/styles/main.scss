@@ -11,9 +11,16 @@
 @use './views';
 @use './overlays';
 
-body {
-	font-family: sans-serif;
-}
+/*
+	── THE `body` RULE THAT USED TO BE HERE ─────────────────────────────────────────────
+	It was `body { font-family: sans-serif; }`, which is the one selector in this file not
+	under `.vob-container` — against this file's own header, three lines up — and it set the
+	typeface for the WHOLE HOST APPLICATION. A rule on `body` governs everything inside it, so
+	it beat the host's `:root` for every text node in the window, and the host's packed font
+	reached almost nothing. A host that bundles its own font found it quietly undone.
+
+	Nothing replaces it: a component library does not get to say what the page is set in.
+*/
 
 // ----------------------------------------------------------------
 // Root container
@@ -78,6 +85,20 @@ body {
 	position: relative;
 	overflow: hidden;
 	background: var(--vob-bg);
+
+	/*
+		No focus ring.
+
+		This element carries `tabindex="-1"` only so the built-in keyboard handler has
+		something to ask `activeElement` about — it is not a control and focusing it means
+		nothing to the user. The browser does not know that and draws its default ring, which
+		is a bright rectangle around the whole file list the first time anything focuses it.
+
+		Removed rather than restyled: a host that wants to show which surface has the keyboard
+		should draw that itself, over its own windows, for the same reason it is the host that
+		knows there is more than one. @see VobConfig.keyboard.
+	*/
+	&:focus, &:focus-visible { outline: none; }
 }
 
 // ----------------------------------------------------------------
@@ -135,4 +156,61 @@ body {
 	font-size: var(--vob-icon-size);
 	line-height: 1;
 	vertical-align: middle;
+}
+
+// ----------------------------------------------------------------
+// Buttons
+// ----------------------------------------------------------------
+//
+// GLOBAL rather than scoped to VobButton.vue, and that is a fix rather than a preference.
+// `NavBar` and `ButtonsBar` each hand-roll `<button class="vob-btn">` instead of mounting
+// `VobButton`, and a scoped class cannot reach them — so all four of those buttons rendered
+// with the browser's DEFAULT chrome: a light grey box with black text, in a dark themed
+// browser. Visible the moment the library was themed to anything but its own light preset.
+//
+// Scoped under `.vob-container` like everything else here, so the library still does not
+// claim a global `.vob-btn` for the whole page.
+
+.vob-container .vob-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 8px;
+	height: 100%;
+	min-width: 28px;
+	background: transparent;
+	border: none;
+	border-radius: var(--vob-border-radius, 4px);
+	color: var(--vob-text, #eee);
+	font-size: var(--vob-font-size, 13px);
+	font-family: var(--vob-font-family, inherit);
+	cursor: pointer;
+	white-space: nowrap;
+	transition: background 0.1s;
+}
+
+.vob-container .vob-btn:hover:not(.vob-btn--disabled) {
+	background: var(--vob-btn-hover-bg, rgba(255, 255, 255, 0.1));
+}
+
+.vob-container .vob-btn:active:not(.vob-btn--disabled) {
+	background: var(--vob-btn-active-bg, rgba(255, 255, 255, 0.18));
+}
+
+.vob-container .vob-btn--disabled {
+	opacity: 0.35;
+	cursor: not-allowed;
+}
+
+.vob-container .vob-btn__label {
+	line-height: 1;
+}
+
+.vob-container .vob-btn-separator {
+	width: 1px;
+	height: 60%;
+	background: var(--vob-border, rgba(255, 255, 255, 0.15));
+	margin: 0 4px;
+	flex-shrink: 0;
+	align-self: center;
 }

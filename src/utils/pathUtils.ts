@@ -48,10 +48,15 @@ export function joinPath(segments: string[]): string {
  *
  * @param pathIds - Ordered array of IDs from root to current folder.
  * @param registry - The flat item registry.
+ * @param nameOf - What to call an id the registry does not hold. The id itself by default.
+ *   @see VobConfig.labelOfId.
  * @returns A `/`-delimited display string (e.g. '/Assets/Textures').
  */
-export function pathIdsToString(pathIds: string[], registry: Map<string, VobItem>): string {
-	const segments = pathIds.map((id) => registry.get(id)?.name ?? id);
+export function pathIdsToString(
+	pathIds: string[], registry: Map<string, VobItem>,
+	nameOf: (id: string) => string = (id) => id,
+): string {
+	const segments = pathIds.map((id) => registry.get(id)?.name ?? nameOf(id));
 	return joinPath(segments);
 }
 

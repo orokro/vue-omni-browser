@@ -23,21 +23,25 @@
  */
 
 import { computed, ref, watch, nextTick, inject } from 'vue';
-import type { VobItem } from '../../types';
-import { vFocusSelect } from '@/directives/focusSelect';
+import type { VobIconSpec, VobItem } from '../../types';
+import { itemIcon } from '../../utils/itemIcon';
+import VobIcon from '../shared/VobIcon.vue';
+import { vFocusSelect } from '../../directives/focusSelect';
 import { vPnpDraggable, vPnpDropzone } from 'vue-pick-n-plop';
 import {
 	VOB_ENGINE_KEY,
 	VOB_NAVIGATION_KEY,
 	VOB_SELECTION_KEY,
-	VOB_SORT_FILTER_KEY,
 	VOB_CLIPBOARD_KEY,
-	VOB_DATA_SPEC_KEY,
+	VOB_VISIBLE_KEY,
 	VOB_INLINE_RENAME_KEY,
 	VOB_CONTEXT_MENU_KEY,
 	VOB_OPEN_ITEM_KEY,
 	VOB_DRAG_DROP_KEY,
 } from '../../injectionKeys';
+import { useT } from '../../i18n';
+
+const t = useT();
 
 // ----------------------------------------------------------------
 // Injected state
@@ -46,9 +50,8 @@ import {
 const engine       = inject(VOB_ENGINE_KEY)!;
 const navigation   = inject(VOB_NAVIGATION_KEY)!;
 const selection    = inject(VOB_SELECTION_KEY)!;
-const sortFilter   = inject(VOB_SORT_FILTER_KEY)!;
 const clipboard    = inject(VOB_CLIPBOARD_KEY)!;
-const dataSpec     = inject(VOB_DATA_SPEC_KEY)!;
+const visible      = inject(VOB_VISIBLE_KEY)!;
 const inlineRename = inject(VOB_INLINE_RENAME_KEY)!;
 const contextMenu  = inject(VOB_CONTEXT_MENU_KEY)!;
 const openItem     = inject(VOB_OPEN_ITEM_KEY)!;
@@ -113,30 +116,40 @@ watch(
 // Column items computation
 // ----------------------------------------------------------------
 
-/** Returns the sorted/filtered items for the given parent ID. */
-function itemsForColumn(parentId: string | null): VobItem[] {
-	return sortFilter.applyToItems(
-		engine.getChildren(parentId),
-		dataSpec.value,
-	);
-}
-
-/** The visible columns, each containing their items list. */
-const columns = computed<{ parentId: string | null; items: VobItem[] }[]>(() =>
-	columnParentIds.value.map((parentId) => ({
+/**
+ * The visible columns, each with the items it draws.
+ *
+ * ── A RECURSIVE SEARCH REACHES THE LAST COLUMN ONLY ─────────────────────────────────
+ * Every column but the last is an ANCESTOR. A deep list in one of those would bury the
+ * folder you came through among the matches underneath it, and the path across the top
+ * would stop agreeing with what is on screen. The last column is the folder you are IN,
+ * which is where "search here and below" means anything at all.
+ *
+ * Note what this does NOT fix: the query still filters every column, as it always has, so
+ * searching in column view can leave the ancestors blank. That is the pre-existing search
+ * behaviour and a separate argument — the scope is what is decided here.
+ */
+const columns = computed<{ parentId: string | null; items: VobItem[] }[]>(() => {
+	const last = columnParentIds.value.length - 1;
+	return columnParentIds.value.map((parentId, at) => ({
 		parentId,
-		items: itemsForColumn(parentId),
-	})),
-);
+		/*
+			The last column is the folder you are IN, so it gets the browser's one shared
+			answer — deep when a deep search is running, capped when that found more than a
+			view can draw, and already computed for whatever else is reading it. The ancestors
+			get their own children, which is what `childrenOf` is for: no deep walk and no cap,
+			because a folder is bounded by being a folder. @see useVisibleItems.
+		*/
+		items: at === last ? visible.items.value : visible.childrenOf(parentId),
+	}));
+});
 
 // ----------------------------------------------------------------
 // Helpers
 // ----------------------------------------------------------------
 
-function iconFor(item: VobItem): string {
-	const def = engine.getTypeDefinition(item.type);
-	if (def?.icon && typeof def.icon === 'string') return def.icon;
-	return def?.hasChildren ? 'folder' : 'insert_drive_file';
+function iconFor(item: VobItem): VobIconSpec {
+	return itemIcon(item, engine.getTypeDefinition(item.type));
 }
 
 /**
@@ -265,14 +278,14 @@ function handleRenameKeydown(event: KeyboardEvent): void {
 				@dblclick="handleDblClick(item, colIndex)"
 				@contextmenu.prevent="handleContextMenu(item, colIndex, $event)"
 			>
-				<span class="material-icons vob-column-row__icon">{{ iconFor(item) }}</span>
+				<VobIcon class="vob-column-row__icon" :icon="iconFor(item)" :item="item" />
 
 				<!-- Rename input -->
 				<input
 					v-if="inlineRename.isRenaming(item.id)"
 					v-model="inlineRename.renameValue.value"
 					class="vob-inline-rename vob-column-row__name"
-					v-focus-select
+					v-focus-select.stem
 					@blur="inlineRename.commitRename()"
 					@keydown="handleRenameKeydown"
 					@click.stop
@@ -291,7 +304,7 @@ function handleRenameKeydown(event: KeyboardEvent): void {
 			</div>
 
 			<div v-if="col.items.length === 0" class="vob-column-empty">
-				Empty
+				{{ t('Empty') }}
 			</div>
 		</div>
 	</div>

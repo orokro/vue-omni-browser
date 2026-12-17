@@ -79,7 +79,11 @@
 // ----------------------------------------------------------------
 
 .vob-container {
-	--vob-font-family:     -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+	// `inherit`, so the browser is set in whatever the host is set in. The default was a stack
+	// of its own, which meant the file list rendered in a different typeface from the window
+	// around it — and a different one per platform. A host that wants its own still passes
+	// `fontFamily`. @see the same ruling on the portalled overlays in VueOmniBrowser.vue.
+	--vob-font-family:     inherit;
 	--vob-font-size:       13px;
 	--vob-icon-size:       18px;
 	--vob-row-height:      28px;

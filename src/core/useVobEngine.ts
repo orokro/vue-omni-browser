@@ -14,7 +14,7 @@
  * provided via provide/inject to all child components.
  */
 
-import { shallowRef, computed, watch, type Ref } from 'vue';
+import { shallowRef, computed, watch, isReactive, onScopeDispose, type Ref } from 'vue';
 import type {
 	VobItem,
 	VobConfig,
@@ -23,7 +23,10 @@ import type {
 	VobFlatItemInput,
 	VobTypeDefinition,
 } from '../types';
-import { flattenHierarchy, ingestFlatItems, extractRootIds, getChildIds } from '../utils/treeUtils';
+import {
+	flattenHierarchy, ingestFlatItems, extractRootIds, getDescendantIds,
+	mergeChildren, graftItems,
+} from '../utils/treeUtils';
 import { repairPath } from '../utils/pathUtils';
 import { generateId } from '../utils/idUtils';
 
@@ -43,10 +46,23 @@ export interface VobEngine {
 	 */
 	getItem: (id: string) => VobItem | undefined;
 	/**
+	 * What to call an item: its name, or — for an id not in the registry yet — the consumer's
+	 * `labelOfId`, or the id. @see VobConfig.labelOfId.
+	 */
+	nameOf: (id: string) => string;
+	/**
 	 * Returns visible children of a given parent, respecting showHidden and itemFilter.
 	 * Pass null to get root-level items.
 	 */
 	getChildren: (parentId: string | null) => VobItem[];
+	/**
+	 * Everything beneath a parent, at any depth, with the same visibility rules.
+	 *
+	 * What a recursive search shows. Separate from `getChildren` rather than a flag on it,
+	 * because every other caller wants one folder's contents and a flag they all have to pass
+	 * `false` to is a flag somebody eventually passes wrong.
+	 */
+	getDescendants: (parentId: string | null) => VobItem[];
 	/**
 	 * Looks up the VobTypeDefinition for a given type slug.
 	 * @returns The type definition, or undefined if the slug is not in the dataSpec.
@@ -61,6 +77,20 @@ export interface VobEngine {
 	 * Manually re-ingests the current data. Called by refresh() in the public API.
 	 */
 	refresh: () => void;
+	/**
+	 * Replaces one folder's children, for `config.dataLoader`. @see mergeChildren.
+	 *
+	 * Everything else in the registry is left alone — the ancestors above the folder are the
+	 * breadcrumb and the Up button, and a listing of one folder says nothing about them.
+	 */
+	putChildren: (parentId: string | null, items: VobFlatItemInput[]) => void;
+	/**
+	 * Add items without removing any, for `config.searchLoader`. @see graftItems.
+	 *
+	 * A search says what matched and nothing about what did not, so the opposite rule to
+	 * `putChildren` above: a folder the reply never mentioned has not been emptied.
+	 */
+	graftItems: (items: VobFlatItemInput[]) => void;
 	/**
 	 * Adds a new item to the registry and returns its assigned ID.
 	 * Does NOT mutate the user's :data prop — the engine emits the change event instead.
@@ -159,6 +189,14 @@ export function useVobEngine(
 	 * Called on mount and whenever :data changes.
 	 */
 	function ingestData(rawData: VobHierarchicalItemInput[] | VobFlatItemInput[]): void {
+		/*
+			── A CONFIGURED `dataLoader` OWNS THE REGISTRY, AND `:data` IS IGNORED ──────
+			Two sources of truth for one registry is a race on every navigation: a listing
+			lands, then a `:data` watcher fires and rebuilds from a prop the host never
+			intended as the dataset. The prop has no sensible meaning anyway when the whole
+			premise is that the data is not all here. @see useDataLoader.
+		*/
+		if (config.value.dataLoader) return;
 		const mode = config.value.dataMode ?? 'hierarchical';
 		let newMap: Map<string, VobItem>;
 
@@ -172,16 +210,35 @@ export function useVobEngine(
 		registryVersion.value++;
 	}
 
-	// Watch the :data prop. Deep watch is necessary so that mutations to nested
-	// objects (e.g. renaming an item in a reactive array) are caught.
-	// For very large datasets, users should prefer using dataLoader instead.
+	/*
+		── THE :data WATCHER: A NEW ARRAY ALWAYS, AN EDIT IN PLACE ONLY IF IT COULD BE SEEN ─────
+		It was one `deep: true` watch, so that renaming an item inside a REACTIVE array re-ingests.
+		The price was a walk of every row of every array, on every mount, whether or not the
+		array was reactive — and a plain array, which is what almost every host passes (a
+		`computed` returns one), can be edited in place all day without Vue seeing it. The walk
+		bought nothing there and was the largest single cost of opening a browser over a big
+		listing: Noodle's file picker over a sample library, measured, 1.25 s of a 1.35 s mount at
+		102,000 rows.
+
+		So the identity is watched always, and the CONTENTS are watched deeply only when the host
+		handed in something reactive — the one case where an in-place edit is visible and the
+		old behaviour is kept exactly. Re-armed per array, because a host may swap a plain array
+		for a reactive one or back.
+	*/
+	let stopDeep: (() => void) | null = null;
 	watch(
 		data,
 		(newData) => {
 			ingestData(newData);
+			stopDeep?.();
+			stopDeep = isReactive(newData)
+				? watch(newData, () => ingestData(newData), { deep: true })
+				: null;
 		},
-		{ deep: true, immediate: true },
+		{ immediate: true },
 	);
+	// A watcher made in a later callback belongs to no scope, so it is stopped by hand.
+	onScopeDispose(() => stopDeep?.());
 
 	// ----------------------------------------------------------------
 	// Derived state
@@ -192,6 +249,27 @@ export function useVobEngine(
 	 * Memoised as a computed so multiple consumers don't recompute independently.
 	 */
 	const rootIds = computed<string[]>(() => extractRootIds(registry.value));
+
+	/*
+		── EVERY FOLDER'S CHILDREN, INDEXED ONCE PER REGISTRY ──────────────────────────────
+		`getChildIds` scans the whole registry, and `getChildren` was that scan per call — once
+		per folder a view asks about, per render. Cheap at a few hundred rows and the next cost
+		in line at a library's hundred thousand, once the `:data` walk was gone.
+
+		One pass per REGISTRY rather than per question. Safe because the registry is never edited
+		in place: every mutation here builds a new Map and swaps it in, so a new Map is exactly
+		when the answer can change. Keyed by the raw `parentId`, so `null` and `undefined` stay
+		as distinct as `getChildIds`' `===` keeps them, and in insertion order, as its scan was.
+	*/
+	const childIndex = computed(() => {
+		const index = new Map<string | null | undefined, string[]>();
+		for (const [id, item] of registry.value) {
+			const list = index.get(item.parentId);
+			if (list) list.push(id);
+			else index.set(item.parentId, [id]);
+		}
+		return index;
+	});
 
 	// ----------------------------------------------------------------
 	// Lookup helpers
@@ -204,6 +282,13 @@ export function useVobEngine(
 		return registry.value.get(id);
 	}
 
+	/** @see VobEngine.nameOf. */
+	function nameOf(id: string): string {
+		const held = registry.value.get(id);
+		if (held) return held.name;
+		return config.value.labelOfId?.(id) ?? id;
+	}
+
 	/**
 	 * Returns visible children of the given parentId.
 	 *
@@ -212,11 +297,26 @@ export function useVobEngine(
 	 *  2. `itemFilter` — applies the user-supplied predicate.
 	 */
 	function getChildren(parentId: string | null): VobItem[] {
-		const childIds = getChildIds(parentId, registry.value);
+		return visible(childIndex.value.get(parentId) ?? []);
+	}
+
+	/**
+	 * Everything beneath a parent. @see the interface, and `getDescendantIds`.
+	 *
+	 * The visibility rules are the SAME ones, applied the same way, which is the whole reason
+	 * they were lifted out of `getChildren`: a hidden file or one the host's `itemFilter`
+	 * rejects must not reappear two folders down because a different accessor forgot to ask.
+	 */
+	function getDescendants(parentId: string | null): VobItem[] {
+		return visible(getDescendantIds(parentId, registry.value));
+	}
+
+	/** The ids a view may draw, in order. `showHidden` and `itemFilter`, once. */
+	function visible(ids: readonly string[]): VobItem[] {
 		const showHidden = config.value.showHidden ?? false;
 		const itemFilter = config.value.itemFilter;
 
-		return childIds.reduce<VobItem[]>((acc, id) => {
+		return ids.reduce<VobItem[]>((acc, id) => {
 			const item = registry.value.get(id);
 			if (!item) return acc;
 			if (!showHidden && item.hidden) return acc;
@@ -447,6 +547,35 @@ export function useVobEngine(
 	}
 
 	/**
+	 * Replace one folder's children, leaving the rest of the registry alone.
+	 *
+	 * The write end of `config.dataLoader`. Separate from `ingestData` because the two have
+	 * opposite scopes — that one is told the whole dataset, this one is told one folder — and
+	 * `mergeChildren` is where the difference is argued.
+	 *
+	 * `registryVersion` and not `mutationVersion`: a listing arriving is new INFORMATION about
+	 * what is there, not an edit the user made, and the host's `onDataChanged` should not fire
+	 * for it.
+	 */
+	function putChildren(parentId: string | null, items: VobFlatItemInput[]): void {
+		registry.value = mergeChildren(registry.value, parentId, items);
+		registryVersion.value++;
+	}
+
+	/**
+	 * Add what a search found, leaving everything already known in place.
+	 *
+	 * The write end of `config.searchLoader`, and `registryVersion` for the same reason
+	 * `putChildren` uses it: results arriving are new information about what exists, not an
+	 * edit the user made, so the host's `onDataChanged` should not fire for them.
+	 */
+	function graft(items: VobFlatItemInput[]): void {
+		if (items.length === 0) return;
+		registry.value = graftItems(registry.value, items);
+		registryVersion.value++;
+	}
+
+	/**
 	 * Returns a name that does not conflict with any existing child of parentId.
 	 * If baseName is already unique, returns it unchanged.
 	 * Otherwise tries "baseName 2", "baseName 3", … until a free slot is found.
@@ -480,10 +609,14 @@ export function useVobEngine(
 		// per-mutation payloads they're entitled to.
 		lastMutation,
 		getItem,
+		nameOf,
 		getChildren,
+		getDescendants,
 		getTypeDefinition,
 		repairPath: repairCurrentPath,
 		refresh,
+		putChildren,
+		graftItems: graft,
 		createItem,
 		deleteItems,
 		updateItem,

@@ -27,7 +27,9 @@ import type { VobSelection } from './useSelection';
 import type { VobClipboardState } from './useClipboard';
 import type { VobModalState } from './useVobModal';
 import type { VobOpenItemState } from './useOpenItem';
+import { canCreateFolder, createFolder } from './newFolder';
 import { VOB } from '../constants';
+import { useT } from '../i18n';
 
 // ----------------------------------------------------------------
 // Types
@@ -113,6 +115,18 @@ export function useContextMenu(
 	openItem: VobOpenItemState['openItem'],
 	getApi: () => VobApi,
 ): VobContextMenuState {
+	/*
+		── THE ROWS OF THIS MENU WERE A TABLE OF LITERALS ──────────────────────────────
+		`label: 'Rename'` straight into the resolved entry, which renders correctly in every
+		language and is English in all of them. Nothing static could see it: it is not in a
+		template, so the template ratchet is blind, and the library's own `t` is the identity
+		until a host provides one, so `label: t('Rename')` and `label: 'Rename'` look the same
+		to a reader and to every test. @see c676, which found six of these by hand.
+
+		`useT` injects, so it has to be called here rather than inside `resolveBuiltinEntry` —
+		this composable runs during the browser's `setup` and the resolver runs on a click.
+	*/
+	const t = useT();
 	const isOpen   = ref(false);
 	const position = ref<{ x: number; y: number }>({ x: 0, y: 0 });
 	const entries  = ref<ResolvedContextEntry[]>([]);
@@ -169,6 +183,18 @@ export function useContextMenu(
 	 */
 	function resolveBuiltinEntry(actionId: string, index: number): ResolvedContextEntry | null {
 		const readOnly     = config.value.readOnly ?? false;
+		/*
+			Gone rather than greyed, which is what `VobConfig.clipboard` promises. A host that
+			turns the clipboard off has a data set where a copy is meaningless rather than
+			merely unavailable, and a permanently disabled Copy row only ever teaches the user
+			it is dead. @see VobConfig.clipboard.
+		*/
+		const clipboardOff = (config.value.clipboard ?? true) === false;
+		if (clipboardOff && (
+			actionId === VOB.ACTIONS.COPY
+			|| actionId === VOB.ACTIONS.CUT
+			|| actionId === VOB.ACTIONS.PASTE
+		)) return null;
 		const hasSelection = selection.selectedIds.value.size > 0;
 		const singleSel    = selection.selectedIds.value.size === 1;
 		const hasClip      = clipboard.hasClipboard.value;
@@ -181,7 +207,7 @@ export function useContextMenu(
 			case VOB.ACTIONS.OPEN:
 				return {
 					kind: 'item', key: `open-${index}`,
-					label: 'Open', icon: 'folder_open',
+					label: t('Open'), icon: 'folder_open',
 					disabled: !singleSel,
 					action: () => {
 						if (!firstItem) return;
@@ -193,7 +219,7 @@ export function useContextMenu(
 			case VOB.ACTIONS.RENAME:
 				return {
 					kind: 'item', key: `rename-${index}`,
-					label: 'Rename', icon: 'edit',
+					label: t('Rename'), icon: 'edit',
 					disabled: !singleSel || readOnly,
 					action: () => {
 						document.dispatchEvent(
@@ -206,7 +232,7 @@ export function useContextMenu(
 			case VOB.ACTIONS.COPY:
 				return {
 					kind: 'item', key: `copy-${index}`,
-					label: 'Copy', icon: 'content_copy',
+					label: t('Copy'), icon: 'content_copy',
 					disabled: !hasSelection || readOnly,
 					action: () => {
 						clipboard.copy([...selection.selectedIds.value]);
@@ -217,7 +243,7 @@ export function useContextMenu(
 			case VOB.ACTIONS.CUT:
 				return {
 					kind: 'item', key: `cut-${index}`,
-					label: 'Cut', icon: 'content_cut',
+					label: t('Cut'), icon: 'content_cut',
 					disabled: !hasSelection || readOnly,
 					action: () => {
 						clipboard.cut([...selection.selectedIds.value]);
@@ -228,7 +254,7 @@ export function useContextMenu(
 			case VOB.ACTIONS.PASTE:
 				return {
 					kind: 'item', key: `paste-${index}`,
-					label: 'Paste', icon: 'content_paste',
+					label: t('Paste'), icon: 'content_paste',
 					disabled: !hasClip || readOnly,
 					action: () => {
 						clipboard.paste(navigation.currentFolderId.value);
@@ -238,14 +264,27 @@ export function useContextMenu(
 
 			case VOB.ACTIONS.DELETE: {
 				const count = selection.selectedIds.value.size;
-				const label = count === 1 ? '1 item' : `${count} items`;
+				/*
+					── A SENTENCE BUILT FROM A TERNARY AND A TEMPLATE ──────────────────
+					`count === 1 ? '1 item' : `${count} items`` and then `Delete ${label}?`
+					around it: three fragments in an order the code froze, which is the one
+					i18n defect a translator cannot fix downstream. Written as one message
+					with its own forms instead, so a language that distinguishes four says
+					four things and a language that puts the number last can.
+
+					`n` names the count by the seam's convention — one number is both the
+					value and the plural selector, so a caller cannot pass one without the
+					other. @see i18n.ts.
+				*/
 				return {
 					kind: 'item', key: `delete-${index}`,
-					label: 'Delete', icon: 'delete',
+					label: t('Delete'), icon: 'delete',
 					disabled: !hasSelection || readOnly,
 					action: async () => {
 						close();
-						const confirmed = await modal.confirm(`Delete ${label}?`);
+						const confirmed = await modal.confirm(
+							t('Delete {n} item? | Delete {n} items?', { n: count }),
+						);
 						if (!confirmed) return;
 						const ids = [...selection.selectedIds.value];
 						const onDelete = config.value.onDelete;
@@ -263,36 +302,22 @@ export function useContextMenu(
 			case VOB.ACTIONS.NEW_FOLDER:
 				return {
 					kind: 'item', key: `newfolder-${index}`,
-					label: 'New Folder', icon: 'create_new_folder',
-					disabled: readOnly,
+					label: t('New Folder'), icon: 'create_new_folder',
+					// Not `readOnly`: a picker is read-only and still makes folders.
+					// @see canCreateFolder.
+					disabled: !canCreateFolder(config.value),
 					action: () => {
-						const folderName = engine.uniqueChildName('New Folder', navigation.currentFolderId.value);
-						const newItem = {
-							type: 'folder' as const,
-							name: folderName,
-							parentId: navigation.currentFolderId.value,
-						};
-						const onCreate = config.value.onCreate;
 						close();
-						if (onCreate) {
-							onCreate(newItem.type, newItem.name, newItem.parentId, getApi());
-						} else {
-							const id = engine.createItem(newItem);
-							if (id) {
-								setTimeout(() => {
-									document.dispatchEvent(
-										new CustomEvent('vob:rename-selected', { detail: { id } }),
-									);
-								}, 0);
-							}
-						}
+						createFolder(
+							engine, navigation.currentFolderId.value, config.value, getApi(), modal, t,
+						);
 					},
 				};
 
 			case VOB.ACTIONS.SELECT_ALL:
 				return {
 					kind: 'item', key: `selectall-${index}`,
-					label: 'Select All', icon: 'select_all',
+					label: t('Select All'), icon: 'select_all',
 					disabled: false,
 					action: () => {
 						const ids = engine.getChildren(navigation.currentFolderId.value).map((i) => i.id);
@@ -345,13 +370,21 @@ export function useContextMenu(
 	// Open / close
 	// ----------------------------------------------------------------
 
+	/**
+	 * Where the press was. Nothing more.
+	 *
+	 * ── THIS USED TO GUESS, AND IT ONLY GUESSED AT ONE AXIS ─────────────────────────
+	 * It clamped the right edge against a hard-coded 200px width and passed the vertical
+	 * coordinate through untouched, with a comment admitting why: the menu does not exist yet,
+	 * so there is nothing to measure. That is true and it is not a reason to guess — a menu
+	 * opened near the bottom ran off it, and the entries past the edge were unreachable by
+	 * scrolling too, since the rule had no `max-height` either.
+	 *
+	 * The fitting now happens where the menu can actually be read. @see `menuPlacement.ts`,
+	 * and `VobContextMenu`, which measures and moves it inside the same frame.
+	 */
 	function positionMenu(event: MouseEvent): { x: number; y: number } {
-		// Clamp so the menu stays within the viewport (approximate — we don't
-		// know the menu height yet, so we just guard the right edge for now).
-		const MENU_WIDTH = 200;
-		const x = Math.min(event.clientX, window.innerWidth  - MENU_WIDTH - 8);
-		const y = event.clientY;
-		return { x, y };
+		return { x: event.clientX, y: event.clientY };
 	}
 
 	function openForItem(item: VobItem, event: MouseEvent): void {
@@ -373,42 +406,46 @@ export function useContextMenu(
 	}
 
 	/**
-	 * Builds a background context menu (New Folder / Select All / Paste) for
-	 * right-clicks on the empty space inside a folder view.
+	 * Builds a background context menu for right-clicks on the empty space inside a folder
+	 * view: the host's `contextMenu.backgroundMenuItems` when it supplied any, otherwise the
+	 * built-in New Folder / Select All / Paste.
+	 *
+	 * The host's list used to be unreachable here — this function only ever built the trio,
+	 * so `menuItems` applied to item clicks alone and a `readOnly` browser's background menu
+	 * was three greyed rows nothing could replace. @see VobContextMenuConfig.
 	 */
 	function openForBackground(folderId: string | null, event: MouseEvent): void {
 		const readOnly = config.value.readOnly ?? false;
 		const hasClip  = clipboard.hasClipboard.value;
 		const targetId = folderId ?? navigation.currentFolderId.value;
 
+		const configured = config.value.contextMenu?.backgroundMenuItems;
+		if (configured && configured.length > 0) {
+			// Through the same resolver as `menuItems`, so action strings, separators and
+			// custom specs all behave the same on a background click as on an item.
+			open(
+				configured
+					.map((raw, index) => resolveEntry(raw, index))
+					.filter((entry): entry is ResolvedContextEntry => entry !== null),
+				event,
+			);
+			return;
+		}
+
 		const bgEntries: ResolvedContextEntry[] = [
 			{
 				kind: 'item', key: 'bg-newfolder',
-				label: 'New Folder', icon: 'create_new_folder',
-				disabled: readOnly,
+				label: t('New Folder'), icon: 'create_new_folder',
+				disabled: !canCreateFolder(config.value),
 				action: () => {
-					const folderName = engine.uniqueChildName('New Folder', targetId);
-					const newItem = { type: 'folder' as const, name: folderName, parentId: targetId };
-					const onCreate = config.value.onCreate;
 					close();
-					if (onCreate) {
-						onCreate(newItem.type, newItem.name, newItem.parentId, getApi());
-					} else {
-						const id = engine.createItem(newItem);
-						if (id) {
-							setTimeout(() => {
-								document.dispatchEvent(
-									new CustomEvent('vob:rename-selected', { detail: { id } }),
-								);
-							}, 0);
-						}
-					}
+					createFolder(engine, targetId, config.value, getApi(), modal, t);
 				},
 			},
 			{ kind: 'separator', key: 'bg-sep1' },
 			{
 				kind: 'item', key: 'bg-selectall',
-				label: 'Select All', icon: 'select_all',
+				label: t('Select All'), icon: 'select_all',
 				disabled: false,
 				action: () => {
 					const ids = engine.getChildren(targetId).map((i) => i.id);
@@ -418,7 +455,7 @@ export function useContextMenu(
 			},
 			{
 				kind: 'item', key: 'bg-paste',
-				label: 'Paste', icon: 'content_paste',
+				label: t('Paste'), icon: 'content_paste',
 				disabled: !hasClip || readOnly,
 				action: () => {
 					clipboard.paste(targetId);

@@ -1,4 +1,9 @@
 <script setup lang="ts">
+
+// Every string this component shows goes through the host's translator, or
+// through the identity default when there is none. @see src/i18n.ts.
+import { useT } from '../i18n';
+const t = useT();
 /**
  * VueOmniBrowser.vue
  * The root component. Orchestrates the layout shell and provides all
@@ -14,7 +19,7 @@
  *  - Load the Material Icons font (bundled via material-icons npm package)
  */
 
-import { ref, computed, provide, watch, type Ref } from 'vue';
+import { ref, shallowRef, computed, provide, watch, type Ref } from 'vue';
 import type {
 	VobConfig,
 	VobDataSpec,
@@ -23,6 +28,7 @@ import type {
 	VobTheme,
 	VobApi,
 	VobItem,
+	VobPathBarState,
 } from '../types';
 import { VOB, type VobViewMode } from '../constants';
 import { useVobEngine } from '../core/useVobEngine';
@@ -30,6 +36,9 @@ import { useNavigation } from '../core/useNavigation';
 import { useSelection } from '../core/useSelection';
 import { useSortFilter } from '../core/useSortFilter';
 import { useViewMode } from '../core/useViewMode';
+import { useDataLoader } from '../core/useDataLoader';
+import { useSearchLoader } from '../core/useSearchLoader';
+import { useVisibleItems } from '../core/useVisibleItems';
 import { useClipboard } from '../core/useClipboard';
 import { useInlineRename } from '../core/useInlineRename';
 import { useVobModal } from '../core/useVobModal';
@@ -37,6 +46,7 @@ import { useContextMenu } from '../core/useContextMenu';
 import { useKeyboardShortcuts } from '../core/useKeyboardShortcuts';
 import { useOpenItem } from '../core/useOpenItem';
 import { useDragDrop } from '../core/useDragDrop';
+import { useViewport } from '../core/useViewport';
 import { PNPDragLayer } from 'vue-pick-n-plop';
 import {
 	VOB_ENGINE_KEY,
@@ -46,6 +56,7 @@ import {
 	VOB_VIEW_MODE_KEY,
 	VOB_CLIPBOARD_KEY,
 	VOB_CONFIG_KEY,
+	VOB_PATH_BAR_KEY,
 	VOB_DATA_SPEC_KEY,
 	VOB_INLINE_RENAME_KEY,
 	VOB_MODAL_KEY,
@@ -53,6 +64,9 @@ import {
 	VOB_THEME_KEY,
 	VOB_OPEN_ITEM_KEY,
 	VOB_DRAG_DROP_KEY,
+	VOB_VIEWPORT_KEY,
+	VOB_VISIBLE_KEY,
+	VOB_API_KEY,
 } from '../injectionKeys';
 import NavBar from './rows/NavBar.vue';
 import ButtonsBar from './rows/ButtonsBar.vue';
@@ -67,7 +81,10 @@ import '../styles/main.scss';
 // The font files only download from the user's server when the browser actually
 // encounters a .material-icons element, so there's no cost when icons aren't used.
 // The enableMaterialIcons config flag controls rendering in VobIcon.vue, not loading.
-import 'material-icons/iconfont/material-icons.css';
+// Only the FILLED set: `.material-icons` is the one class this library renders. The package's
+// all-in-one `material-icons.css` also carries outlined, round, sharp and two-tone, and library
+// mode inlines every font it names, which made `style.css` 2.5 MB for one icon style.
+import 'material-icons/iconfont/filled.css';
 
 // ----------------------------------------------------------------
 // Props & emits
@@ -107,20 +124,38 @@ const props = withDefaults(defineProps<{
 	searchQuery?: string;
 
 	/**
-	 * If true, search applies across every item in the registry —
-	 * not just the children of the current folder. Useful for a
-	 * Blender-style "search the whole library" toggle.
+	 * If true, a search looks under the current folder rather than only in it.
 	 *
-	 * NOTE: the prop is plumbed end-to-end on the API surface but
-	 * the actual recursive read at render-time will be wired in a
-	 * follow-up; for now the value lives on `sortFilter` so a
-	 * future view-level read can opt into it. Listed here so host
-	 * UIs can be built against the final API shape.
+	 * ── IT MEANS "HERE AND BELOW", AND THE NOTE THAT USED TO BE HERE SAID OTHERWISE ──
+	 * This prop spent a long time declared, plumbed to `sortFilter` and read by nothing,
+	 * under a note promising "across every item in the registry" in a follow-up. It is
+	 * implemented now, and with the narrower scope on purpose: a browser rooted at a drive
+	 * cannot answer "every item in the registry" at all, and from the root the two readings
+	 * are the same list. So the whole-library search is the degenerate case of this one.
+	 *
+	 * With a `dataLoader`, the registry holds only what has been visited — so the walk alone
+	 * searches what is loaded. `config.searchLoader` is what fills that in: the host is asked
+	 * the deep question, and its answer is grafted into the registry so the same walk finds it.
+	 * Both run, and on a lazy source the walk's own contribution is simply small.
+	 * @see VobConfig.searchLoader, useSearchLoader, and `getDescendantIds`.
 	 */
 	recursiveSearch?: boolean;
 
 	/** Active view mode (`'list' | 'details' | 'icons' | 'tree' | 'columns'`). */
 	viewMode?: VobViewMode;
+
+	/**
+	 * How big the ICONS view draws its cells. 1 is the design size.
+	 *
+	 * The state has always existed — `useViewMode` holds it, `IconView` scales every cell by
+	 * it, and the built-in ButtonsBar has a slider for it. What was missing is a way for a
+	 * host that hides that bar to reach it: Noodle draws its own chrome, so the zoom was a
+	 * feature only the library's own toolbar could offer.
+	 *
+	 * Bound exactly like `viewMode` — pass it one-way to control it, or `v-model:zoom` for
+	 * two-way. Clamped to the configured min and max on the way in. @see VobZoomSettings.
+	 */
+	zoom?: number;
 
 	/**
 	 * Active type-filter slug. Items whose `type` doesn't match are
@@ -155,6 +190,7 @@ const props = withDefaults(defineProps<{
 	searchQuery: undefined,
 	recursiveSearch: undefined,
 	viewMode: undefined,
+	zoom: undefined,
 	typeFilter: undefined,
 	selection: undefined,
 });
@@ -180,6 +216,7 @@ const emit = defineEmits<{
 	'update:searchQuery':     [value: string];
 	'update:recursiveSearch': [value: boolean];
 	'update:viewMode':        [value: VobViewMode];
+	'update:zoom':            [value: number];
 	'update:typeFilter':      [value: string | null];
 	/**
 	 * Selection-changed event. The first payload (the ID array)
@@ -197,7 +234,17 @@ const emit = defineEmits<{
 
 const configRef    = computed<VobConfig>(() => props.config ?? {});
 const dataSpecRef  = computed<VobDataSpec>(() => props.dataSpec ?? { types: [] });
-const dataRef      = ref<VobHierarchicalItemInput[] | VobFlatItemInput[]>(props.data ?? []);
+/*
+	── A SHALLOW REF, BECAUSE A `ref` OF THE HOST'S ARRAY IS A COPY OF IT IN PROXIES ─────────
+	This was `ref(props.data)`, and `ref` makes its value DEEPLY reactive: the host's plain array
+	came back as a proxy, and the engine's watcher then walked it, minting a proxy for every row
+	and tracking every field of every one. On a library-sized listing that walk was most of the
+	time the browser took to open — 1.25 s to mount over 102,000 rows, measured, against 0.1 s
+	without it — and none of it bought anything: the host's array is not reactive, so nothing it
+	does to it in place could ever have been seen. @see useVobEngine's `:data` watcher, which is
+	where a host that DOES hand in a reactive array still gets its in-place edits noticed.
+*/
+const dataRef      = shallowRef<VobHierarchicalItemInput[] | VobFlatItemInput[]>(props.data ?? []);
 
 // Keep dataRef in sync when the prop changes externally.
 watch(() => props.data, (newData) => {
@@ -209,10 +256,43 @@ watch(() => props.data, (newData) => {
 // ----------------------------------------------------------------
 
 const engine       = useVobEngine(configRef as Ref<VobConfig>, dataSpecRef as Ref<VobDataSpec>, dataRef);
-const navigation   = useNavigation(engine, configRef as Ref<VobConfig>);
+/*
+	`select` is how a pasted FILE path ends up highlighting the file: navigation resolves the
+	path and this is the only thing it is allowed to do to the selection. The closure reads
+	`selection`, declared on the next line — which is safe because it is called from a user
+	gesture, long after setup has run, and is the smallest wiring that keeps either composable
+	from knowing about the other. @see NavigationHooks.
+*/
+const navigation   = useNavigation(engine, configRef as Ref<VobConfig>, {
+	select: (ids) => selection.setSelection(ids),
+});
 const selection    = useSelection(engine, configRef as Ref<VobConfig>);
 const sortFilter   = useSortFilter();
+
+/*
+	The path input's one-way doorbell. Not a composable of its own, because it is a counter and
+	a function; @see VobPathBarState for why it is a request rather than a ref into the rows.
+*/
+const pathBarRequest = ref(0);
+const pathBar: VobPathBarState = {
+	openRequest: pathBarRequest,
+	open: () => { pathBarRequest.value++; },
+};
 const viewMode     = useViewMode(configRef as Ref<VobConfig>);
+/*
+	Lazy per-folder loading, for a source that cannot be walked up front — a filesystem, most
+	of all. Inert unless `config.dataLoader` is set, in which case it owns the registry and
+	`:data` is ignored. @see useDataLoader.
+*/
+const dataLoading  = useDataLoader(configRef as Ref<VobConfig>, engine, navigation);
+/*
+	And the other half: a deep search the host answers, for the source that same loader exists
+	for. Inert unless `config.searchLoader` is set. Results are grafted into the registry, so
+	the views draw them as ordinary rows. @see useSearchLoader.
+*/
+const searchLoading = useSearchLoader(
+	configRef as Ref<VobConfig>, engine, navigation, sortFilter,
+);
 
 // ----------------------------------------------------------------
 // Controlled chrome props ↔ internal state (bidirectional)
@@ -256,6 +336,17 @@ watch(() => props.viewMode, (val) => {
 }, { immediate: true });
 watch(viewMode.viewMode, (val) => {
 	if (val !== props.viewMode) emit('update:viewMode', val);
+});
+
+// zoom — the same pair, and `immediate` for the same reason: a host that passes one at mount
+// means it, and without this it would only take effect on the first CHANGE.
+watch(() => props.zoom, (val) => {
+	if (val !== undefined && val !== viewMode.zoom.value) {
+		viewMode.setZoom(val);
+	}
+}, { immediate: true });
+watch(viewMode.zoom, (val) => {
+	if (val !== props.zoom) emit('update:zoom', val);
 });
 
 // typeFilter
@@ -309,6 +400,10 @@ const effectiveModal = {
 		const override = configRef.value.modals?.prompt;
 		return override ? override(message, defaultValue) : vobModal.prompt(message, defaultValue);
 	},
+	alert: (message: string): Promise<void> => {
+		const override = configRef.value.modals?.alert;
+		return override ? override(message) : vobModal.alert(message);
+	},
 };
 
 // openItem — shared "open" action (double-click / Enter / context menu Open).
@@ -324,7 +419,20 @@ const openItem = useOpenItem(
 const contextMenu  = useContextMenu(engine, navigation, selection, clipboard, configRef as Ref<VobConfig>, dataSpecRef as Ref<VobDataSpec>, effectiveModal, openItem.openItem, () => publicApi);
 
 // dragDrop — PNP-based drag-and-drop (no-ops gracefully if vue-pick-n-plop is absent).
-const instanceId = props.instanceId;
+/*
+	Every instance has an id, whether or not the host gave it one.
+
+	`instanceId` is documented as optional and as a way for EXTERNAL drop zones to tell two
+	browsers apart — but `useDragDrop` also uses it to recognise a drag that came from this
+	same instance, and an undefined id can never match itself. So a browser with no id
+	classified its own drags as foreign: dragging a file into a folder inside ONE browser did
+	nothing at all unless the host had thought to pass an `instanceId` or a `dataSourceKey`,
+	neither of which is presented as the thing that makes moving work.
+
+	Generating one keeps the prop's documented meaning — a host that wants a stable name across
+	remounts still passes one — and makes the common case behave.
+*/
+const instanceId = props.instanceId ?? `vob-${crypto.randomUUID()}`;
 // NOTE: publicApi is declared below. The lazy getter `() => publicApi` is safe
 // because it is only *called* during drop events (after setup completes).
 const dragDrop = useDragDrop(
@@ -348,18 +456,36 @@ const pnpDragLayer = PNPDragLayer;
 // containerEl is used by useKeyboardShortcuts to scope shortcuts to this instance.
 const containerEl = ref<HTMLElement | null>(null);
 
+/*
+	What the mounted view can tell the keyboard about itself. Made here and provided below, so
+	it exists before any view mounts into it — a view registering with an object that does not
+	exist yet is the one ordering mistake this arrangement can make. @see useViewport.
+*/
+const viewport = useViewport();
+
+/*
+	What is on screen, computed ONCE. Every view and the keyboard read this instead of each
+	composing `applyToItems(searchingBelow ? getDescendants : getChildren)` for itself — which
+	was four copies of one scope decision, and on a library-sized registry four passes of the
+	most expensive computation in the browser per keystroke. @see useVisibleItems.
+*/
+const visible = useVisibleItems(
+	configRef as Ref<VobConfig>, dataSpecRef as Ref<VobDataSpec>, engine, navigation, sortFilter,
+);
+
 useKeyboardShortcuts(
 	containerEl,
+	visible,
 	engine,
 	navigation,
 	selection,
-	sortFilter,
 	clipboard,
 	inlineRename,
 	configRef as Ref<VobConfig>,
-	dataSpecRef as Ref<VobDataSpec>,
 	effectiveModal,
 	openItem.openItem,
+	() => publicApi,
+	viewport,
 );
 
 // ----------------------------------------------------------------
@@ -372,6 +498,7 @@ provide(VOB_SELECTION_KEY,     selection);
 provide(VOB_SORT_FILTER_KEY,   sortFilter);
 provide(VOB_VIEW_MODE_KEY,     viewMode);
 provide(VOB_CLIPBOARD_KEY,     clipboard);
+provide(VOB_PATH_BAR_KEY,      pathBar);
 provide(VOB_CONFIG_KEY,        configRef as Ref<VobConfig>);
 provide(VOB_DATA_SPEC_KEY,     dataSpecRef as Ref<VobDataSpec>);
 provide(VOB_INLINE_RENAME_KEY, inlineRename);
@@ -379,6 +506,9 @@ provide(VOB_MODAL_KEY,         effectiveModal);
 provide(VOB_CONTEXT_MENU_KEY,  contextMenu);
 provide(VOB_OPEN_ITEM_KEY,     openItem);
 provide(VOB_DRAG_DROP_KEY,     dragDrop);
+provide(VOB_VIEWPORT_KEY,      viewport);
+provide(VOB_VISIBLE_KEY,       visible);
+provide(VOB_API_KEY,           () => publicApi);
 // VOB_THEME_KEY is provided after themeClass + overlayStyle are declared below.
 
 // ----------------------------------------------------------------
@@ -425,6 +555,22 @@ watch(engine.mutationVersion, () => {
 // ----------------------------------------------------------------
 
 const isLoading = ref(false);
+
+/*
+	The overlay is shown while a folder is being read, as well as when the host asks for it
+	through `setLoading`. Either can be true; neither owns the flag. @see VobDataLoading.busy.
+*/
+/*
+	── AND A RUNNING SEARCH IS DELIBERATELY NOT IN HERE ────────────────────────────────
+	`searchLoading.busy` is real state and it does NOT raise this overlay. The overlay dims the
+	browser and sets `pointer-events: all` to block interaction, which is right for a folder
+	being read — there is nothing to interact with until it arrives — and wrong for a search,
+	which happens while somebody is typing. It would strobe once per word and, in a browser
+	whose search box is one of VOB's own rows, take the keyboard away mid-query.
+
+	A search gets the thin bar above the content instead. @see `vob-search-busy`.
+*/
+const showLoading = computed(() => isLoading.value || dataLoading.busy.value);
 
 // ----------------------------------------------------------------
 // Column view → switch to last column path when leaving
@@ -515,7 +661,15 @@ const themeVars = computed<Record<string, string>>(() => {
  * something to work with, then overlay user-supplied vars on top.
  */
 const overlayStyle = computed<Record<string, string>>(() => ({
-	'--vob-font-family':    '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+	/*
+		`inherit` rather than a stack: these elements are portalled to the body, so inheriting
+		reaches whatever the host set on `:root` — which is the only way an overlay ends up in
+		the same typeface as the rows that opened it. The previous default was a per-OS stack,
+		and because the app passes no `fontFamily`, the IN-container rows fell through to the
+		host's face while the menus that opened over them did not. One font in the window and
+		another in its own context menu, on every platform.
+	*/
+	'--vob-font-family':    'inherit',
 	'--vob-font-size':      '13px',
 	'--vob-icon-size':      '18px',
 	'--vob-border-radius':  '4px',
@@ -564,11 +718,62 @@ function apiNavigateTo(pathOrId: string): void {
 	}
 }
 
+/**
+ * Navigate to an explicit chain of ids, without resolving it from the registry.
+ *
+ * ── WHY `navigateTo` CANNOT DO THIS FOR A LAZY SOURCE ──────────────────────────────
+ * It walks `parentId` upwards to build the path, which needs every ancestor to be in the
+ * registry already. With a `dataLoader` they are not: nothing below the open folder has been
+ * read, so jumping to `C:/Users/you/Documents` from the root finds no item and warns.
+ *
+ * A host browsing a filesystem DOES know the ancestry — a path contains it — so the honest
+ * answer is to let it say so. `useDataLoader` then loads each folder on the way, which is
+ * what makes the breadcrumb clickable and Up work from the moment you land.
+ */
+function apiNavigateToIds(pathIds: readonly string[]): void {
+	navigation.navigateTo([...pathIds]);
+}
+
+/**
+ * The two side buttons on a mouse: Back and Forward.
+ *
+ * ── WHY `mousedown` AND NOT `auxclick` ──────────────────────────────────────────────
+ * Because the browser acts on the DOWN. By the time an `auxclick` arrives the page has
+ * already navigated — in Electron that is the renderer going back out of the application —
+ * so the default has to be refused on the first event or not at all. The `auxclick` handler
+ * below exists only to swallow the one that follows, which would otherwise count twice.
+ *
+ * Buttons 3 and 4 are Back and Forward in the DOM's numbering, which is the same everywhere
+ * and is NOT the same as the `buttons` bitmask. A mouse with no side buttons never sends them.
+ *
+ * Here rather than in the picker, because a file browser is a file browser: Greg asked for it
+ * in the picker and the assets and library windows want it for the same reason.
+ */
+function onMouseNav(event: MouseEvent): void {
+	if (event.button !== 3 && event.button !== 4) return;
+	event.preventDefault();
+	if (event.button === 3) navigation.back();
+	else navigation.forward();
+}
+
+function onAuxClick(event: MouseEvent): void {
+	if (event.button === 3 || event.button === 4) event.preventDefault();
+}
+
 const publicApi: VobApi = {
 	navigateTo:  apiNavigateTo,
+	navigateToIds: apiNavigateToIds,
+	goToRoot:    () => navigation.goToRoot(),
 	getSelection:() => selection.selectedItems.value,
 	setSelection:(ids) => selection.setSelection(ids),
-	refresh:     () => engine.refresh(),
+	/*
+		With a loader, re-reading means forgetting what was read: `engine.refresh()` re-ingests
+		`:data`, which a loader-driven browser does not use. Both are called, so this is right
+		either way round without the caller having to know which kind of browser it has.
+	*/
+	openPathInput: () => pathBar.open(),
+	refresh:     () => { dataLoading.invalidateAll(); dataLoading.ensure(navigation.currentFolderId.value); engine.refresh(); },
+	reloadFolder:(parentId) => { dataLoading.invalidate(parentId); dataLoading.ensure(parentId); },
 	setLoading:  (loading) => { isLoading.value = loading; },
 	createItem:  (data, parentId?) => {
 		// If the caller passed parentId as the second arg, use that.
@@ -602,7 +807,79 @@ defineOptions({ inheritAttrs: false });
 		:class="[themeClass]"
 		:style="themeVars"
 		data-vob
+		@mousedown="onMouseNav"
+		@auxclick="onAuxClick"
 	>
+		<!--
+			A folder that could not be read, said once and across every view.
+
+			Here rather than in each of the four content views, which each have their own
+			"this folder is empty" — and an unreadable folder is not an empty one. What is
+			BELOW this bar may also be stale: a failed re-read leaves the last good listing in
+			place, which is better than blanking the view and is only honest if it says so.
+		-->
+		<div v-if="dataLoading.failure.value" class="vob-load-error" role="alert">
+			<span class="vob-load-error-text">{{ dataLoading.failure.value }}</span>
+			<button type="button" class="vob-load-error-retry" @click="publicApi.refresh()">{{ t('Retry') }}</button>
+		</div>
+
+		<!--
+			A deep search the host could not answer, and the same bar WITHOUT a Retry.
+
+			`refresh()` re-reads folder listings, which is not what a failed search needs and
+			would quietly throw away the results of the last one that worked. The retry for a
+			search is typing, which the user is already doing — so offering a button that does
+			the wrong thing is worse than offering none.
+		-->
+		<div v-else-if="searchLoading.failure.value" class="vob-load-error" role="alert">
+			<span class="vob-load-error-text">{{ searchLoading.failure.value }}</span>
+		</div>
+
+		<!--
+			And that a search is RUNNING, which the loading overlay deliberately does not say.
+
+			A thin line rather than a dimmed browser: the rows under it are the matches found so
+			far and are worth reading while the rest arrive, and the person is still typing.
+			@see showLoading, where the overlay's reason for not covering this is argued.
+		-->
+		<div v-if="searchLoading.busy.value" class="vob-search-busy" aria-live="polite">
+			{{ t('Searching…') }}
+		</div>
+
+		<!--
+			── AND THAT A DEEP SEARCH FOUND MORE THAN A VIEW CAN DRAW ──────────────────────
+			The cap is not a thing to hide. A list that silently stops at 300 of 11,192 is a
+			list that has lied to somebody about what is in their library — and the count is
+			also the only thing that tells them a narrower query is worth typing. @see
+			VobConfig.searchLimit for why there is a cap at all, which is that no view here
+			virtualises and eleven thousand rows is four seconds of DOM.
+		-->
+		<!--
+			ONE message, not a sentence assembled round its holes. It used to be three pieces of
+			markup either side of two interpolations with a conditional `at least ` between
+			them — which a translator cannot reorder and most languages need to, and which made
+			the word `at least` a separate string with no sentence around it. Two messages
+			because the two cases differ by a clause, and a clause is not a placeholder.
+		-->
+		<div v-else-if="visible.capped.value" class="vob-search-busy" aria-live="polite">
+			{{ searchLoading.partial.value
+				? t('Showing the first {shown} of at least {total} matches — narrow the search '
+					+ 'to see fewer.', { shown: visible.items.value.length, total: visible.total.value })
+				: t('Showing the first {shown} of {total} matches — narrow the search to see '
+					+ 'fewer.', { shown: visible.items.value.length, total: visible.total.value }) }}
+		</div>
+
+		<!--
+			── AND THE CASE WHERE NOTHING WAS CAPPED BUT THE HOST STOPPED ANYWAY ───────────
+			A bounded walk can come back with forty matches and still not be finished — it ran
+			out of time, or of depth. Thirty rows and no strip would read as "those are all the
+			kicks you have", which is the one thing it is not.
+		-->
+		<div v-else-if="searchLoading.partial.value" class="vob-search-busy" aria-live="polite">
+			{{ t('{total} matches so far — the search stopped before the end.',
+				{ total: visible.total.value }) }}
+		</div>
+
 		<!-- Dynamic row layout from config.rows -->
 		<template v-for="(row, i) in activeRows" :key="i">
 			<NavBar
@@ -628,7 +905,7 @@ defineOptions({ inheritAttrs: false });
 
 		<!-- Global loading overlay -->
 		<Transition name="vob-fade">
-			<div v-if="isLoading" class="vob-loading-overlay" aria-busy="true" aria-label="Loading">
+			<div v-if="showLoading" class="vob-loading-overlay" aria-busy="true" :aria-label="t('Loading')">
 				<div class="vob-spinner" />
 			</div>
 		</Transition>
@@ -651,5 +928,41 @@ defineOptions({ inheritAttrs: false });
 .vob-fade-enter-from,
 .vob-fade-leave-to {
 	opacity: 0;
+}
+
+/*
+	Themed from the container's own variables rather than hard-coded, so a host that restyles
+	the browser does not get one strip in somebody else's palette. @see VOB_THEME_KEY.
+*/
+.vob-load-error {
+	flex: none;
+	display: flex; align-items: center; gap: 8px;
+	padding: 5px 8px;
+	background: var(--vob-danger-bg, rgba(190, 60, 60, 0.18));
+	color: var(--vob-danger-fg, #e8a0a0);
+	font-size: 11px;
+	border-bottom: 1px solid var(--vob-border, rgba(255, 255, 255, 0.08));
+}
+.vob-load-error-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vob-load-error-retry {
+	flex: none;
+	background: transparent;
+	border: 1px solid currentColor; border-radius: 3px;
+	color: inherit; font: inherit;
+	padding: 1px 8px; cursor: pointer;
+}
+.vob-load-error-retry:hover { background: rgba(255, 255, 255, 0.08); }
+
+/*
+	The same strip, muted: a search in progress is not a problem, and the rows below it are
+	real results rather than a stale listing. Same metrics as the error bar so the content does
+	not shift by a different amount depending on which one is up.
+*/
+.vob-search-busy {
+	flex: none;
+	padding: 5px 8px;
+	color: var(--vob-text-muted, rgba(255, 255, 255, 0.5));
+	font-size: 11px;
+	border-bottom: 1px solid var(--vob-border, rgba(255, 255, 255, 0.08));
 }
 </style>

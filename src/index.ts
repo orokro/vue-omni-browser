@@ -48,6 +48,9 @@ export type {
 	// Config
 	VobConfig,
 	VobModals,
+	// Path handlers
+	VobPathHandler,
+	VobPathTarget,
 	// Theme
 	VobTheme,
 	VobThemePreset,
@@ -88,6 +91,8 @@ export {
 	VOB_THEME_KEY,
 	VOB_OPEN_ITEM_KEY,
 	VOB_DRAG_DROP_KEY,
+	VOB_API_KEY,
+	VOB_VIEWPORT_KEY,
 } from './injectionKeys';
 
 // ----------------------------------------------------------------
@@ -101,3 +106,26 @@ export type { VobModalState } from './core/useVobModal';
 export type { VobContextMenuState, ResolvedContextEntry } from './core/useContextMenu';
 export type { VobOpenItemState } from './core/useOpenItem';
 export type { VobDragDropState } from './core/useDragDrop';
+export type { VobViewport } from './core/useViewport';
+
+/*
+	── THE TYPE-AHEAD RULE, EXPORTED AS FUNCTIONS ──────────────────────────────────────
+	Not because a host is expected to reimplement the keyboard, but because these are the one
+	piece of behaviour in the package that is pure arithmetic over a list of names — so a host
+	building its own list view beside the browser can match it exactly rather than approximate
+	it, and the test suite can reach them without mounting anything.
+*/
+export {
+	TYPE_AHEAD_IDLE, TYPE_AHEAD_MS, type TypeAheadState,
+	isTypeAheadKey, isTypeAheadRepeat, typeAheadMatch, typeAheadPush, typeAheadTarget,
+} from './core/typeAhead';
+export { NEW_FOLDER_NAME, beginRename, canCreateFolder, createFolder } from './core/newFolder';
+
+/*
+	── THE TRANSLATION SEAM ────────────────────────────────────────────────────────────
+	A host provides a translator and every string this library shows goes through it; a host
+	that provides nothing gets exactly the English in the templates, because the default is the
+	identity function. @see src/i18n.ts, which carries the whole argument.
+*/
+export { T_KEY, identityTranslate, useT } from './i18n';
+export type { Translate } from './i18n';

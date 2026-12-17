@@ -11,10 +11,12 @@
  * is applied; this view is intended for datasets in the hundreds of items range.
  */
 
-import { computed, ref, inject, useTemplateRef } from 'vue';
-import type { VobItem } from '../../types';
+import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+import type { VobIconSpec, VobItem } from '../../types';
+import { itemIcon } from '../../utils/itemIcon';
+import VobIcon from '../shared/VobIcon.vue';
 import { buildTreeRows, type TreeViewRow } from '../../utils/treeUtils';
-import { vFocusSelect } from '@/directives/focusSelect';
+import { vFocusSelect } from '../../directives/focusSelect';
 import { vPnpDraggable, vPnpDropzone } from 'vue-pick-n-plop';
 import { useBoxSelection } from '../../core/useBoxSelection';
 import {
@@ -27,7 +29,11 @@ import {
 	VOB_CONTEXT_MENU_KEY,
 	VOB_OPEN_ITEM_KEY,
 	VOB_DRAG_DROP_KEY,
+	VOB_VIEWPORT_KEY,
 } from '../../injectionKeys';
+import { useT } from '../../i18n';
+
+const t = useT();
 
 // ----------------------------------------------------------------
 // Injected state
@@ -83,10 +89,8 @@ const treeRows = computed<TreeViewRow[]>(() =>
 // Helpers
 // ----------------------------------------------------------------
 
-function iconFor(item: VobItem): string {
-	const def = engine.getTypeDefinition(item.type);
-	if (def?.icon && typeof def.icon === 'string') return def.icon;
-	return def?.hasChildren ? 'folder' : 'insert_drive_file';
+function iconFor(item: VobItem): VobIconSpec {
+	return itemIcon(item, engine.getTypeDefinition(item.type));
 }
 
 /** Returns the pixel indent for the given depth. */
@@ -175,6 +179,33 @@ function handleRenameKeydown(event: KeyboardEvent): void {
 
 const rowRefs = ref<Map<string, HTMLElement>>(new Map());
 
+/*
+	── THE KEYBOARD CANNOT SCROLL A VIEW IT CANNOT SEE ─────────────────────────────────
+	Page Up and Page Down need a screenful measured in items, and every key that moves the
+	selection needs the row brought into sight. Both are facts about this element and these
+	rows, so this is where they are handed over. @see useViewport.
+
+	Unregistered on the way out: a view being replaced would otherwise leave a detached
+	scroller behind for the next one's keys to move, which scrolls nothing and looks like a
+	dead key.
+*/
+const viewport = inject(VOB_VIEWPORT_KEY, null);
+/*
+	ONE `useTemplateRef` for this element, shared with the box selection below.
+
+	Two calls with the same name is a Vue warning — *"already exists"* — and the warning is
+	right: the ref is registered on the component instance under that name, so the second call
+	redefines the first rather than reading it. Caught by the probes, which treat a Vue warning
+	as a failure.
+*/
+const scrollerEl = useTemplateRef('treeView');
+onMounted(() => viewport?.register(
+	scrollerEl.value as HTMLElement | null,
+	(id) => rowRefs.value.get(id) ?? null,
+));
+onUnmounted(() => viewport?.register(null, () => null));
+
+
 function setRowRef(id: string, el: Element | null): void {
 	if (el) rowRefs.value.set(id, el as HTMLElement);
 	else    rowRefs.value.delete(id);
@@ -192,7 +223,7 @@ function getItemRects(): Map<string, DOMRect> {
 const visibleIds = computed<string[]>(() => treeRows.value.map((r) => r.item.id));
 
 const boxSel = useBoxSelection(
-	useTemplateRef('treeView'),
+	scrollerEl,
 	getItemRects,
 	visibleIds,
 	selection,
@@ -251,14 +282,14 @@ const boxSel = useBoxSelection(
 			</span>
 
 			<!-- Item icon -->
-			<span class="material-icons vob-tree-icon">{{ iconFor(row.item) }}</span>
+			<VobIcon class="vob-tree-icon" :icon="iconFor(row.item)" :item="row.item" />
 
 			<!-- Rename input -->
 			<input
 				v-if="inlineRename.isRenaming(row.item.id)"
 				v-model="inlineRename.renameValue.value"
 				class="vob-inline-rename vob-tree-name"
-				v-focus-select
+				v-focus-select.stem
 				@blur="inlineRename.commitRename()"
 				@keydown="handleRenameKeydown"
 				@click.stop
@@ -269,7 +300,7 @@ const boxSel = useBoxSelection(
 		</div>
 
 		<div v-if="treeRows.length === 0" class="vob-tree-empty">
-			No items.
+			{{ t('No items.') }}
 		</div>
 	</div>
 </template>

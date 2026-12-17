@@ -15,6 +15,7 @@
  */
 
 import { ref, computed, type Ref } from 'vue';
+import { useT } from '../i18n.js';
 import type { VobConfig, VobClipboard, VobApi } from '../types';
 import type { VobEngine } from './useVobEngine';
 import type { VobNavigation } from './useNavigation';
@@ -79,6 +80,12 @@ export function useClipboard(
 	config: Ref<VobConfig>,
 	getApi: () => VobApi,
 ): VobClipboardState {
+	/*
+		Called from `VueOmniBrowser`'s setup, so the injection is reachable here — unlike
+		`createFolder`, which runs on a click and is handed a translator instead. @see
+		newFolder.ts, which argues the difference.
+	*/
+	const t = useT();
 	const clipboard = ref<VobClipboard | null>(null);
 
 	// ----------------------------------------------------------------
@@ -126,7 +133,10 @@ export function useClipboard(
 		const existingSiblings = engine.getChildren(targetParentId).map((i) => i.name);
 		const promptFn = config.value.modals?.prompt;
 
-		const message = `An item named "${originalName}" already exists in this location. Enter a new name:`;
+		const message = t(
+			'An item named “{name}” already exists in this location. Enter a new name:',
+			{ name: originalName },
+		);
 
 		if (promptFn) {
 			return promptFn(message, originalName);
