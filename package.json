@@ -1,63 +1,28 @@
 {
-  "name": "vue-omni-browser",
-  "version": "0.1.1",
-  "description": "A file-browser component for Vue 3: list, icon, column and tree views over your own data, with search, sorting, keyboard navigation, rename, clipboard, context menus and drag and drop.",
-  "license": "MIT",
-  "private": false,
-  "type": "module",
-  "main": "./dist/vue-omni-browser.umd.cjs",
-  "module": "./dist/vue-omni-browser.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/vue-omni-browser.js",
-      "require": "./dist/vue-omni-browser.umd.cjs"
-    },
-    "./style.css": "./dist/vue-omni-browser.css"
-  },
-  "files": [
-    "dist",
-    "README.md",
-    "CHANGELOG.md"
-  ],
-  "sideEffects": [
-    "*.css"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/orokro/vue-omni-browser.git"
-  },
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "test": "vitest run",
-    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build"
-  },
-  "dependencies": {
-    "material-icons": "^1.13.12"
-  },
-  "peerDependencies": {
-    "vue": "^3.5.0",
-    "vue-pick-n-plop": "^0.1.0"
-  },
-  "devDependencies": {
-    "@types/node": "^20.0.0",
-    "@vitejs/plugin-vue": "^6.0.5",
-    "sass": "^1.77.0",
-    "typescript": "^5.9.3",
-    "vite": "^7.3.1",
-    "vite-plugin-dts": "^4.5.4",
-    "vite-plugin-vue-devtools": "^8.1.1",
-    "vitest": "^3.2.4",
-    "vue": "^3.5.29",
-    "vue-pick-n-plop": "^0.1.0",
-    "vue-tsc": "^3.1.0",
-    "vue-win-mgr": "^0.10.0"
-  },
-  "engines": {
-    "node": "^20.19.0 || >=22.12.0"
-  }
+	"name": "vue-omni-browser-homepage",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite --host",
+		"build": "vite build",
+		"preview": "vite preview",
+		"shots": "node scripts/shots.mjs"
+	},
+	"dependencies": {
+		"highlight.js": "^11.11.1",
+		"markdown-it": "^14.1.0",
+		"markdown-it-anchor": "^9.2.0",
+		"markdown-it-container": "^4.0.0",
+		"markdown-it-emoji": "^3.0.0",
+		"sass": "^1.89.0",
+		"vue": "^3.5.13",
+		"vue-omni-browser": "^0.1.2",
+		"vue-pick-n-plop": "^0.1.0"
+	},
+	"devDependencies": {
+		"@vitejs/plugin-vue": "^5.2.3",
+		"playwright": "^1.66.1",
+		"vite": "^6.2.4"
+	}
 }

@@ -1,0 +1,11 @@
+@import './base.css';
+
+#app {
+	
+}
+
+/* vue-pick-n-plop's clone ghost is colourless by design; give it the browser's surface */
+.pnp-drag-item-clone {
+	background: #2b2b2f;
+	color: #eee;
+}
