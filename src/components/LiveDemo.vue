@@ -66,7 +66,7 @@
 					<li><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd> copy, cut and paste</li>
 					<li>Right-click an item, or empty space</li>
 					<li>Drag files onto a folder, or onto the breadcrumbs</li>
-					<li>Switch views: list, details, icons, tree, columns</li>
+					<li>Switch views: list, details, icons, tree, Miller columns</li>
 				</ul>
 			</div>
 		</div>

@@ -28,7 +28,7 @@ const FEATURES = [
 	{
 		img: 'details',
 		title: 'Five views, one browser',
-		text: 'Details with your own columns, list, icons, columns and tree. Switch from the toolbar or bind <code>v-model:viewMode</code>.',
+		text: 'Details with your own columns, list, icons, Miller columns and tree. Switch from the toolbar or bind <code>v-model:viewMode</code>.',
 	},
 	{
 		img: 'icons',
@@ -37,8 +37,8 @@ const FEATURES = [
 	},
 	{
 		img: 'columns',
-		title: 'Finder-style columns',
-		text: 'Every folder on the path gets a column, so you never lose your place.',
+		title: 'Miller columns',
+		text: 'The Finder-style column view: every folder on the path gets its own column, so you never lose your place.',
 	},
 	{
 		img: 'tree',

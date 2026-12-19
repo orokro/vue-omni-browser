@@ -26,7 +26,7 @@
 		<p>
 			<code>vue-omni-browser</code> (VOB) is an Explorer / Finder-style file browser for Vue 3 that
 			<em>never touches a file system</em>. You hand it your own items &mdash; files, assets, records,
-			nodes, anything with a parent &mdash; and it gives you list, details, icon, column and tree views,
+			nodes, anything with a parent &mdash; and it gives you list, details, icon, Miller column and tree views,
 			breadcrumbs, search, keyboard navigation, rename, clipboard, context menus and drag &amp; drop over them.
 			Every edit can go through your own callbacks, so it can sit on top of an in-memory project, a database,
 			an IPC bridge or a real disk.

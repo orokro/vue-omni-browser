@@ -1,6 +1,6 @@
 # 🗂️ vue-omni-browser
 
-> A data-agnostic file browser for Vue 3. Hand it your own items (files, assets, records, nodes, anything with a parent) and get an Explorer / Finder-style browser over them: list, details, icon, column and tree views, breadcrumbs, search, sorting, keyboard navigation, type-ahead, inline rename, clipboard, context menus and drag and drop.
+> A data-agnostic file browser for Vue 3. Hand it your own items (files, assets, records, nodes, anything with a parent) and get an Explorer / Finder-style browser over them: list, details, icon, Miller column and tree views, breadcrumbs, search, sorting, keyboard navigation, type-ahead, inline rename, clipboard, context menus and drag and drop.
 
 # Github
 [https://github.com/orokro/vue-omni-browser](https://github.com/orokro/vue-omni-browser)
@@ -358,7 +358,7 @@ config.rows = [
 | `VOB.VIEW_MODES.LIST` | One row per item. Virtualised: a folder of 11,000 items opens in about a third of a second. |
 | `VOB.VIEW_MODES.DETAILS` | Rows with columns (`metaKeys`). The default. |
 | `VOB.VIEW_MODES.ICONS` | A grid of icons / thumbnails. |
-| `VOB.VIEW_MODES.COLUMNS` | Finder-style columns, one per folder on the path. |
+| `VOB.VIEW_MODES.COLUMNS` | Miller columns (the Finder-style column view): one column per folder on the path. |
 | `VOB.VIEW_MODES.TREE` | An expandable tree. |
 
 Zoom scales icons and rows between `minZoom` and `maxZoom` (default 0.5 to 3).
@@ -588,7 +588,7 @@ The package is written in TypeScript and ships its declarations; every option an
 
 ### Known Limitations
 
-- The list view is virtualised; the icon, column and tree views still render every item in the folder, which is why deep search is capped.
+- The list view is virtualised; the icon, Miller column and tree views still render every item in the folder, which is why deep search is capped.
 
 ### Development
 
