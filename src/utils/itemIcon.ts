@@ -23,3 +23,25 @@ export function itemIcon(
 	// nothing drawn rather than the word "folder" in a box. @see VobIcon.
 	return def?.hasChildren ? 'folder' : 'insert_drive_file';
 }
+
+/**
+ * Whether a string icon is an image address rather than a Material Icons ligature.
+ *
+ * ── WHY THIS IS NOT A LIST OF PREFIXES ANY MORE ─────────────────────────────────────
+ * The first version recognised `http://`, `https://`, `/`, `./` and `../`, and every other
+ * string was drawn as a ligature. So a generated thumbnail (`data:image/png;base64,…`), an
+ * object URL (`blob:…`) and an Electron custom protocol (`app://`, `asset://`) all rendered
+ * as their own source text in the icon slot — a thumbnail feature that worked only for
+ * thumbnails that happened to live on a web server.
+ *
+ * A ligature is a bare name (`folder`, `audiotrack`), so it never contains a `:` or a `/`.
+ * Anything with a scheme, or that starts like a path, is an address.
+ */
+export function isIconUrl(icon: string): boolean {
+	return icon.startsWith('data:')
+		|| icon.startsWith('blob:')
+		|| icon.includes('://')
+		|| icon.startsWith('/')
+		|| icon.startsWith('./')
+		|| icon.startsWith('../');
+}

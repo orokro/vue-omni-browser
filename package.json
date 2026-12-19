@@ -1,6 +1,6 @@
 {
   "name": "vue-omni-browser",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A file-browser component for Vue 3: list, icon, column and tree views over your own data, with search, sorting, keyboard navigation, rename, clipboard, context menus and drag and drop.",
   "license": "MIT",
   "private": false,

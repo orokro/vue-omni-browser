@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- **Fixed:** an item or type icon given as a `data:` URI, a `blob:` URL or a custom protocol (`app://`, `asset://`) was drawn as a Material Icons ligature, so the icon slot showed the URL's text instead of the image. Anything with a scheme or a path is now an image; bare names are still ligatures. (`isIconUrl` in `utils/itemIcon.ts`, with tests.)
+
 ## 0.1.1
 
 - README rewritten as full documentation: props, data shapes, types, controlled mode, every config option with defaults, rows and buttons, view modes, search, keyboard, context menus, path bar, dialogs, drag and drop keys, API, events, theme keys, translation, and extension points.

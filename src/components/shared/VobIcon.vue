@@ -14,6 +14,7 @@ import { computed, inject } from 'vue';
 import type { Component } from 'vue';
 import type { VobIconSpec, VobItem } from '../../types';
 import { VOB_CONFIG_KEY } from '../../injectionKeys';
+import { isIconUrl } from '../../utils/itemIcon';
 
 // ----------------------------------------------------------------
 // Props
@@ -55,7 +56,6 @@ const config = inject(VOB_CONFIG_KEY);
 // Resolved icon type
 // ----------------------------------------------------------------
 
-const URL_PREFIXES = ['http://', 'https://', '/', './', '../'];
 
 /**
  * Returns the resolved icon type:
@@ -69,7 +69,7 @@ const iconType = computed<'material' | 'url' | 'component' | 'none'>(() => {
 	if (!icon) return 'none';
 
 	if (typeof icon === 'string') {
-		if (URL_PREFIXES.some((prefix) => (icon as string).startsWith(prefix))) {
+		if (isIconUrl(icon)) {
 			return 'url';
 		}
 		// Material icon slug — only render if the font is enabled.

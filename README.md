@@ -188,7 +188,7 @@ Ids must be unique and stable. Using the item's path as its id works well.
 | `parentId` | `String \| null` | Flat mode only. `null` is the root. |
 | `children` | `Array` | Hierarchical mode only. |
 | `hidden` | `Boolean` | Hidden unless `config.showHidden`. |
-| `icon` | `String \| Component` | This item's own icon, overriding its type's: a Material Icons ligature (`'image'`), an image URL (thumbnails!) or a Vue component. |
+| `icon` | `String \| Component` | This item's own icon, overriding its type's: a Material Icons ligature (`'image'`), an image address (`https://…`, `/img/…`, `data:…`, `blob:…`, `app://…`; this is how thumbnails work) or a Vue component. |
 | `noDelete` | `Boolean` | Cannot be deleted. |
 | `noRename` | `Boolean` | Cannot be renamed. |
 | `noDrop` | `Boolean` | Nothing can be dropped onto it. |

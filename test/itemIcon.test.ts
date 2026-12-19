@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemIcon } from '../src/utils/itemIcon';
+import { isIconUrl, itemIcon } from '../src/utils/itemIcon';
 import type { VobItem, VobTypeDefinition } from '../src/types';
 
 /**
@@ -51,5 +51,30 @@ describe('itemIcon', () => {
 		// An item whose type is not in the dataSpec is a thing a host can produce by accident.
 		// A missing icon is not a reason to render nothing at all.
 		expect(itemIcon(item(), undefined)).toBe('insert_drive_file');
+	});
+});
+
+describe('isIconUrl', () => {
+
+	it('reads web and relative paths as images', () => {
+		for (const u of ['https://x.io/a.png', 'http://x/a.png', '/img/a.png', './a.png', '../a.png'])
+			expect(isIconUrl(u)).toBe(true);
+	});
+
+	it('reads generated thumbnails as images too', () => {
+		// The case that used to render its own source text in the icon slot.
+		expect(isIconUrl('data:image/png;base64,iVBORw0KGgo=')).toBe(true);
+		expect(isIconUrl('data:image/svg+xml;utf8,%3Csvg%3E')).toBe(true);
+		expect(isIconUrl('blob:https://site/0f3c-11')).toBe(true);
+	});
+
+	it('and an application\'s own protocol', () => {
+		expect(isIconUrl('app://thumbs/a.png')).toBe(true);
+		expect(isIconUrl('asset://x')).toBe(true);
+	});
+
+	it('leaves ligature names alone', () => {
+		for (const l of ['folder', 'audiotrack', 'insert_drive_file', 'image'])
+			expect(isIconUrl(l)).toBe(false);
 	});
 });
