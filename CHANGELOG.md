@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- README rewritten as full documentation: props, data shapes, types, controlled mode, every config option with defaults, rows and buttons, view modes, search, keyboard, context menus, path bar, dialogs, drag and drop keys, API, events, theme keys, translation, and extension points.
+
 ## 0.1.0
 
 First release on npm. Carries back the copy that was vendored into (and hardened by) Noodle.
