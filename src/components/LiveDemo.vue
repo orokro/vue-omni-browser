@@ -36,10 +36,14 @@
 
 				<div
 					class="drop-zone"
+					:class="{ 'os-hover': osHover }"
 					v-pnp-dropzone="dropZoneOpts"
+					@dragover.prevent="osHover = true"
+					@dragleave="osHover = false"
+					@drop.prevent="onOsDrop"
 				>
 					<i class="material-icons">move_to_inbox</i>
-					<div v-if="!dropped.length">Drag files from the browser and drop them here</div>
+					<div v-if="!dropped.length">Drag files from the browser on the left and drop them here</div>
 					<ul v-else>
 						<li v-for="(d, i) in dropped" :key="i">{{ d }}</li>
 					</ul>
@@ -98,6 +102,9 @@ const recursive = ref(false);
 
 // what has been dropped into "your app", newest first
 const dropped = ref([]);
+
+// a native drag from the desktop is over the zone
+const osHover = ref(false);
 const lastOpened = ref('');
 
 // accept anything a VOB browser drags
@@ -110,6 +117,27 @@ const dropZoneOpts = {
 		dropped.value = [...names, ...dropped.value].slice(0, 8);
 	},
 };
+
+
+/**
+ * Files dropped from the computer's own file manager (a native drag, not a VOB one).
+ * Listed too, so the zone does something sensible instead of the browser opening them.
+ *
+ * @param {DragEvent} e - the native drop
+ */
+function onOsDrop(e) {
+	osHover.value = false;
+	const names = [...(e.dataTransfer?.files || [])].map(f => `${f.name} (from your computer)`);
+	if (names.length)
+		dropped.value = [...names, ...dropped.value].slice(0, 8);
+}
+
+// A file dragged in from the desktop and dropped anywhere else on the page would make the
+// browser navigate to it (open it in a tab). Swallow those: the drop zone handles its own.
+if (typeof window !== 'undefined') {
+	window.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+	window.addEventListener('drop', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+}
 
 
 /**
@@ -235,7 +263,8 @@ function onOpened(item) {
 				&.pnp-dropzone-valid {
 					border-color: #ff9a4a;
 				}
-				&.pnp-dropzone-hovered {
+				&.pnp-dropzone-hovered,
+				&.os-hover {
 					background: #ffe2c6;
 					border-color: #ff7a1a;
 				}
