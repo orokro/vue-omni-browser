@@ -367,7 +367,7 @@ Zoom scales icons and rows between `minZoom` and `maxZoom` (default 0.5 to 3).
 
 ## 🔍 Search
 
-The search box in the nav bar filters the current folder by name, case-insensitively. Turn on **recursive search** (the toggle beside it, or `v-model:recursiveSearch`) to search the current folder **and everything below it**.
+The search box in the nav bar (the magnifier on the right) filters the current folder by name, case-insensitively. Set **recursive search** (`v-model:recursiveSearch`) to search the current folder **and everything below it**. VOB has no built-in switch for it, so put one in your own chrome or in a `CUSTOM_BAR` row.
 
 - Deep results show which folder each item is in.
 - At most `config.searchLimit` (default 300) are drawn, and the browser says when it cut the list.
